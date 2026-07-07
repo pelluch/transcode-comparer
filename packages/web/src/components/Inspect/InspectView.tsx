@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { frameUrl } from '../../api/client';
 import { useStore } from '../../store';
 import { fmtTimecode } from '../../util/format';
+import { displayAspect, useFittedGrid } from '../../util/grid';
 import { diffHeatmap } from './diffManager';
 
 type Mode = 'pixels' | 'diff' | 'wipe';
@@ -215,33 +216,8 @@ export function InspectView() {
     ...shownVariants.map((v) => ({ id: v.id, label: v.label })),
   ];
   const streamIds = streams.map((s) => s.id).join(',');
-  const aspect = session.source.width / session.source.height;
-
-  // grid geometry: pick the column count that maximizes tile size within
-  // the measured box, so tiles use vertical space instead of one long row
-  const gridWrapRef = useRef<HTMLDivElement>(null);
-  const [gridBox, setGridBox] = useState({ w: 0, h: 0 });
-  useEffect(() => {
-    const el = gridWrapRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setGridBox({ w: el.clientWidth, h: el.clientHeight }));
-    ro.observe(el);
-    setGridBox({ w: el.clientWidth, h: el.clientHeight });
-    return () => ro.disconnect();
-  }, []);
-  const GAP = 8;
-  const n = Math.max(1, streams.length);
-  let cols = 1;
-  let tileW = 0;
-  for (let c = 1; c <= n; c++) {
-    const rows = Math.ceil(n / c);
-    const w = Math.min(
-      (gridBox.w - GAP * (c - 1)) / c,
-      ((gridBox.h - GAP * (rows - 1)) / rows) * aspect,
-    );
-    if (w > tileW) { tileW = w; cols = c; }
-  }
-  tileW = Math.max(120, Math.floor(tileW));
+  const aspect = displayAspect(session.source);
+  const { ref: gridWrapRef, gridStyle } = useFittedGrid(streams.length, aspect);
 
   // load current frame for every stream (keeping the previous image visible);
   // wipe needs the source image even without a source tile
@@ -344,10 +320,7 @@ export function InspectView() {
       </div>
 
       <div ref={gridWrapRef} className="inspect-grid-wrap">
-        <div
-          className="inspect-grid"
-          style={{ gridTemplateColumns: `repeat(${cols}, ${tileW}px)`, gap: GAP }}
-        >
+        <div style={gridStyle}>
         {streams.map((s) => (
           <InspectTile
             key={s.id}

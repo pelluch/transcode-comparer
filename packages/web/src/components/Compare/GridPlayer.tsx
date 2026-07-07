@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { proxyUrl } from '../../api/client';
 import { useStore } from '../../store';
 import { fmtTimecode } from '../../util/format';
+import { displayAspect, useFittedGrid } from '../../util/grid';
 
 interface Stream {
   id: string;
@@ -172,33 +173,38 @@ export function GridPlayer() {
     else videosRef.current.delete(id);
   };
 
+  const aspect = displayAspect(session.source);
+  const { ref: gridWrapRef, gridStyle } = useFittedGrid(streams.length, aspect);
+
   return (
     <div className="grid-player">
-      <div className="player-grid">
-        {streams.map((s) => (
-          <div key={s.id} className="player-cell">
-            <span className="cell-label">
-              {s.label}
-              {s.degraded && <span title={s.degraded}> ⚠</span>}
-            </span>
-            {s.ready ? (
-              <video
-                ref={registerVideo(s.id)}
-                src={proxyUrl(session.id, s.id)}
-                muted
-                playsInline
-                preload="auto"
-                onClick={() => setPlaying(!playing)}
-                onLoadedData={(e) => {
-                  // a proxy that finished mid-session joins at the current position
-                  e.currentTarget.currentTime = timeForFrame(useStore.getState().frame);
-                }}
-              />
-            ) : (
-              <div className="cell-pending">proxy encoding…</div>
-            )}
-          </div>
-        ))}
+      <div ref={gridWrapRef} className="player-grid-wrap">
+        <div style={gridStyle}>
+          {streams.map((s) => (
+            <div key={s.id} className="player-cell" style={{ aspectRatio: `${aspect}` }}>
+              <span className="cell-label">
+                {s.label}
+                {s.degraded && <span title={s.degraded}> ⚠</span>}
+              </span>
+              {s.ready ? (
+                <video
+                  ref={registerVideo(s.id)}
+                  src={proxyUrl(session.id, s.id)}
+                  muted
+                  playsInline
+                  preload="auto"
+                  onClick={() => setPlaying(!playing)}
+                  onLoadedData={(e) => {
+                    // a proxy that finished mid-session joins at the current position
+                    e.currentTarget.currentTime = timeForFrame(useStore.getState().frame);
+                  }}
+                />
+              ) : (
+                <div className="cell-pending">proxy encoding…</div>
+              )}
+            </div>
+          ))}
+        </div>
       </div>
 
       <div className="player-controls">
