@@ -193,12 +193,28 @@ export function addVariant(st: SessionState, label: string | undefined, params: 
     },
   });
 
+  queueMetricsJob(st, variant, [encodeJob.id]);
+
+  return variant;
+}
+
+/**
+ * Queue the metrics pass for one variant. The VMAF model and working depth
+ * are resolved lazily inside run() (reading `st.session.vmafModel`), so a
+ * model change followed by a re-queue picks up the new value without any
+ * captured state. `dependsOn` is [encodeJob] on first run, [] on re-run
+ * (the encode output already exists).
+ */
+function queueMetricsJob(st: SessionState, variant: Variant, dependsOn: string[]) {
+  const sessionId = st.session.id;
+  const id = variant.id;
+  const outPath = variantPath(st, id);
   queue.add({
     kind: 'metrics',
     class: 'heavy',
     sessionId,
     variantId: id,
-    dependsOn: [encodeJob.id],
+    dependsOn,
     run: async (ctx) => {
       // argv is built lazily: the variant's actual pix_fmt decides the
       // working depth (upconvert the 8-bit side when comparing to 10-bit)
@@ -236,8 +252,29 @@ export function addVariant(st: SessionState, label: string | undefined, params: 
       bus.publish({ type: 'variant.update', sessionId, variant });
     },
   });
+}
 
-  return variant;
+/**
+ * Switch the session's VMAF model and recompute metrics for every variant
+ * whose encode already finished (their output exists). Variants still
+ * encoding are left alone — their pending metrics job reads the new model
+ * when it runs. Any in-flight/queued metrics job for a recomputed variant
+ * is canceled first so we never double-run or keep an old-model result.
+ */
+export function rerunAllMetrics(st: SessionState, vmafModel: VmafModel): void {
+  if (st.session.vmafModel === vmafModel) return;
+  st.session.vmafModel = vmafModel;
+  bus.publish({ type: 'session.update', session: st.session });
+
+  const sessionId = st.session.id;
+  for (const variant of st.session.variants) {
+    if (variant.status.encode !== 'done') continue;
+    queue.cancelWhere((j) => j.kind === 'metrics' && j.variantId === variant.id);
+    variant.metrics = undefined;
+    variant.status.metrics = 'queued';
+    queueMetricsJob(st, variant, []);
+    bus.publish({ type: 'variant.update', sessionId, variant });
+  }
 }
 
 export function deleteVariant(st: SessionState, variantId: string): boolean {

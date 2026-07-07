@@ -36,6 +36,11 @@ export const api = {
   deleteSession: (id: string) =>
     j<{ ok: true }>(`/api/sessions/${id}`, { method: 'DELETE' }),
 
+  setVmafModel: (id: string, vmafModel: VmafModel) =>
+    j<Session>(`/api/sessions/${id}/vmaf-model`, {
+      method: 'PATCH', body: JSON.stringify({ vmafModel }),
+    }),
+
   addVariant: (sessionId: string, body: CreateVariantRequest) =>
     j<Variant>(`/api/sessions/${sessionId}/variants`, { method: 'POST', body: JSON.stringify(body) }),
 

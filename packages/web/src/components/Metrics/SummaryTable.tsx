@@ -1,5 +1,7 @@
-import type { PooledMetric } from '@tc/shared';
+import { useState } from 'react';
+import type { PooledMetric, VmafModel } from '@tc/shared';
 import { VMAF_MODELS } from '@tc/shared';
+import { api } from '../../api/client';
 import { useStore } from '../../store';
 import { fmtBytes, fmtMetric } from '../../util/format';
 
@@ -15,26 +17,49 @@ function cell(m: PooledMetric | undefined, digits = 2) {
 
 export function SummaryTable() {
   const session = useStore((s) => s.session)!;
+  const [busy, setBusy] = useState(false);
   const vs = session.variants;
+
+  const changeModel = async (model: VmafModel) => {
+    if (model === session.vmafModel) return;
+    setBusy(true);
+    try {
+      await api.setVmafModel(session.id, model);
+    } catch { /* SSE keeps the select in sync with server state */ } finally {
+      setBusy(false);
+    }
+  };
+
   if (vs.length === 0) return null;
 
   const bestVmaf = Math.max(...vs.map((v) => v.metrics?.summary.vmaf?.mean ?? -1));
   const smallest = Math.min(...vs.map((v) => v.fileSizeBytes ?? Infinity));
   const srcKbps = session.source.bitrateKbps;
-  const vmafModelLabel =
-    VMAF_MODELS.find((m) => m.id === session.vmafModel)?.label ?? session.vmafModel;
 
   return (
     <div className="summary-wrap">
+      <div className="summary-toolbar">
+        <label title="Switch the VMAF model and recompute metrics for every variant. Fixed per session so all variants stay comparable.">
+          VMAF model
+          <select
+            value={session.vmafModel}
+            disabled={busy}
+            onChange={(e) => changeModel(e.target.value as VmafModel)}
+          >
+            {VMAF_MODELS.map((m) => (
+              <option key={m.id} value={m.id} title={m.hint}>{m.label}</option>
+            ))}
+          </select>
+        </label>
+        {busy && <span className="muted">recomputing…</span>}
+      </div>
       <table className="summary-table">
         <thead>
           <tr>
             <th>variant</th>
             <th>size</th>
             <th>bitrate</th>
-            <th title={`VMAF model: ${session.vmafModel}`}>
-              VMAF<span className="sub"> {vmafModelLabel}</span>
-            </th>
+            <th title={`VMAF model: ${session.vmafModel}`}>VMAF</th>
             <th>SSIM</th>
             <th>PSNR-Y</th>
             <th>XPSNR-Y</th>

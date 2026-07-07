@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { CreateSessionRequest, CreateVariantRequest } from '@tc/shared';
 import { defaultVmafModel, getEncoder, isVmafModel } from '@tc/shared';
 import { tokenizeArgs } from '../ffmpeg/args.js';
-import { addVariant, deleteSession, deleteVariant, startSession } from '../jobs/pipelines.js';
+import { addVariant, deleteSession, deleteVariant, rerunAllMetrics, startSession } from '../jobs/pipelines.js';
 import { getSource } from '../store/sources.js';
 import { getSessionState, listSessionStates } from '../store/sessions.js';
 
@@ -85,6 +85,20 @@ export async function sessionsRoutes(app: FastifyInstance) {
         return reply.code(400).send({ error: err.message });
       }
       return variant;
+    },
+  );
+
+  app.patch<{ Params: { id: string }; Body: { vmafModel?: unknown } }>(
+    '/api/sessions/:id/vmaf-model',
+    async (req, reply) => {
+      const st = getSessionState(req.params.id);
+      if (!st) return reply.code(404).send({ error: 'session not found' });
+      const { vmafModel } = req.body ?? {};
+      if (!isVmafModel(vmafModel)) {
+        return reply.code(400).send({ error: 'invalid vmafModel' });
+      }
+      rerunAllMetrics(st, vmafModel);
+      return st.session;
     },
   );
 
