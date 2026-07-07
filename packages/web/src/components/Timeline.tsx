@@ -87,10 +87,10 @@ export function Timeline({ source, sel, onChange }: Props) {
   }, [dur]);
 
   // ---- overview helpers ----
-  const ovSec = (clientX: number) => {
+  const ovSec = useCallback((clientX: number) => {
     const rect = ovRef.current!.getBoundingClientRect();
     return Math.max(0, Math.min(dur, ((clientX - rect.left) / rect.width) * dur));
-  };
+  }, [dur]);
 
   // ---- detail helpers ----
   const viewLen = view.end - view.start;
@@ -103,16 +103,28 @@ export function Timeline({ source, sel, onChange }: Props) {
 
   // ---- overview interactions: move or resize the zoom window ----
   const EDGE_PX = 7;
+  /** minimum rendered width of the zoom window — also the hit-test shape */
+  const WIN_MIN_PX = 16;
+  const ovWinRect = useCallback(() => {
+    let x0 = (view.start / dur) * ovW;
+    let x1 = (view.end / dur) * ovW;
+    if (x1 - x0 < WIN_MIN_PX) {
+      const c = (x0 + x1) / 2;
+      x0 = c - WIN_MIN_PX / 2;
+      x1 = c + WIN_MIN_PX / 2;
+    }
+    return { x0, x1 };
+  }, [view, dur, ovW]);
+
   const ovHit = (clientX: number): 'win-l' | 'win-r' | 'window' | 'outside' => {
     if (viewLen >= dur - 0.01) return 'outside';
     const rect = ovRef.current!.getBoundingClientRect();
     const x = clientX - rect.left;
-    const x0 = (view.start / dur) * rect.width;
-    const x1 = (view.end / dur) * rect.width;
-    // narrow window: the two grips overlap — split by which half is grabbed
-    if (x1 - x0 <= EDGE_PX * 2 + 2) {
+    const { x0, x1 } = ovWinRect();
+    // narrow window: grips overlap — the displayed rect splits into halves
+    if (x1 - x0 <= WIN_MIN_PX + 2) {
       const mid = (x0 + x1) / 2;
-      if (Math.abs(x - mid) <= EDGE_PX * 2) return x < mid ? 'win-l' : 'win-r';
+      if (x >= x0 - EDGE_PX && x <= x1 + EDGE_PX) return x < mid ? 'win-l' : 'win-r';
       return 'outside';
     }
     if (Math.abs(x - x0) <= EDGE_PX) return 'win-l';
@@ -135,23 +147,48 @@ export function Timeline({ source, sel, onChange }: Props) {
     }
   };
 
-  const onOvMove = (e: React.MouseEvent) => {
-    const sec = ovSec(e.clientX);
-    setHover({ strip: 'ov', sec });
+  // one drag-processing path, driven from a window-level listener so drags
+  // keep working when the cursor leaves the strip (the old per-element
+  // handler silently froze the drag outside the element)
+  const handleDragMove = (clientX: number) => {
     const d = dragRef.current;
-    if (!d) {
-      const hit = ovHit(e.clientX);
-      setOvCursor(hit === 'win-l' || hit === 'win-r' ? 'ew-resize' : hit === 'window' ? 'grab' : 'crosshair');
-      return;
-    }
+    if (!d) return false;
     if (d.kind === 'window') {
+      const sec = ovSec(clientX);
       setView(clampView(sec - d.grabOffset, sec - d.grabOffset + viewLen));
     } else if (d.kind === 'win-l') {
+      const sec = ovSec(clientX);
       const start = Math.max(0, Math.min(sec, view.end - MIN_VIEW_SEC));
       setView({ start, end: view.end });
     } else if (d.kind === 'win-r') {
+      const sec = ovSec(clientX);
       const end = Math.min(dur, Math.max(sec, view.start + MIN_VIEW_SEC));
       setView({ start: view.start, end });
+    } else if (d.kind === 'select') {
+      const sec = dtSec(clientX);
+      if (Math.abs(dtPx(sec) - dtPx(d.anchor)) > 3) d.moved = true;
+      if (d.moved) {
+        const start = Math.min(d.anchor, sec);
+        const end = Math.max(d.anchor, sec);
+        onChange({ startSec: start, durationSec: Math.max(0.2, end - start) });
+      }
+    }
+    return true;
+  };
+  const dragMoveRef = useRef(handleDragMove);
+  dragMoveRef.current = handleDragMove;
+
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => dragMoveRef.current(e.clientX);
+    window.addEventListener('mousemove', onMove);
+    return () => window.removeEventListener('mousemove', onMove);
+  }, []);
+
+  const onOvMove = (e: React.MouseEvent) => {
+    setHover({ strip: 'ov', sec: ovSec(e.clientX) });
+    if (!dragRef.current) {
+      const hit = ovHit(e.clientX);
+      setOvCursor(hit === 'win-l' || hit === 'win-r' ? 'ew-resize' : hit === 'window' ? 'grab' : 'crosshair');
     }
   };
 
@@ -162,17 +199,7 @@ export function Timeline({ source, sel, onChange }: Props) {
   };
 
   const onDtMove = (e: React.MouseEvent) => {
-    const sec = dtSec(e.clientX);
-    setHover({ strip: 'dt', sec });
-    const d = dragRef.current;
-    if (d?.kind === 'select') {
-      if (Math.abs(dtPx(sec) - dtPx(d.anchor)) > 3) d.moved = true;
-      if (d.moved) {
-        const start = Math.min(d.anchor, sec);
-        const end = Math.max(d.anchor, sec);
-        onChange({ startSec: start, durationSec: Math.max(0.2, end - start) });
-      }
-    }
+    setHover({ strip: 'dt', sec: dtSec(e.clientX) });
   };
 
   const onDtWheel = (e: React.WheelEvent) => {
@@ -229,8 +256,7 @@ export function Timeline({ source, sel, onChange }: Props) {
 
   const selOvX0 = (sel.startSec / dur) * ovW;
   const selOvX1 = ((sel.startSec + sel.durationSec) / dur) * ovW;
-  const winX0 = (view.start / dur) * ovW;
-  const winX1 = (view.end / dur) * ovW;
+  const { x0: winX0, x1: winX1 } = ovWinRect();
   const selDtX0 = dtPx(sel.startSec);
   const selDtX1 = dtPx(sel.startSec + sel.durationSec);
 
@@ -253,7 +279,7 @@ export function Timeline({ source, sel, onChange }: Props) {
         <div className="shade" style={{ left: selOvX1, width: Math.max(0, ovW - selOvX1) }} />
         <div className="sel-rect" style={{ left: selOvX0, width: Math.max(2, selOvX1 - selOvX0) }} />
         {viewLen < dur - 0.01 && (
-          <div className="win-rect" style={{ left: winX0, width: Math.max(4, winX1 - winX0) }} />
+          <div className="win-rect" style={{ left: winX0, width: winX1 - winX0 }} />
         )}
         {hover?.strip === 'ov' && (
           <div className="hover-line" style={{ left: (hover.sec / dur) * ovW }}>
