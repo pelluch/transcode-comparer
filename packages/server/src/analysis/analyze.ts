@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import readline from 'node:readline';
 import type { SourceInfo, SuggestedSegment } from '@tc/shared';
 import { config } from '../config.js';
-import { analyzeProbeArgs } from '../ffmpeg/commands.js';
+import { analyzeArgs } from '../ffmpeg/commands.js';
 import type { JobContext } from '../jobs/queue.js';
 
 /** per-second measurement curves for one source */
@@ -62,9 +62,9 @@ async function packetPass(source: SourceInfo, seconds: number, signal: AbortSign
 }
 
 /**
- * Pass 2: downscaled decode via ffprobe's lavfi source, streaming
- * `pts_time,scene_score,YAVG` CSV lines on stdout. Progress derives from
- * the streamed timestamps.
+ * Pass 2: downscaled decode; per-frame metadata (all keys) arrives over
+ * fd 3 as `frame:N pts:P pts_time:T` headers followed by `key=value`
+ * lines. Progress derives from the streamed timestamps.
  */
 async function lavfiPass(source: SourceInfo, seconds: number, ctx: JobContext): Promise<{ scene: Float64Array; luma: Float64Array }> {
   const scene = new Float64Array(seconds);
@@ -72,44 +72,51 @@ async function lavfiPass(source: SourceInfo, seconds: number, ctx: JobContext): 
   const lumaCount = new Float64Array(seconds);
 
   const started = Date.now();
-  const child = spawn(config.ffprobe, analyzeProbeArgs(source.path), {
-    stdio: ['ignore', 'pipe', 'pipe'],
+  const child = spawn(config.ffmpeg, analyzeArgs(source.path), {
+    stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
   });
   const onAbort = () => child.kill('SIGKILL');
   ctx.signal.addEventListener('abort', onAbort, { once: true });
 
   let stderrTail = '';
-  child.stderr.on('data', (c: Buffer) => {
+  child.stderr!.on('data', (c: Buffer) => {
     stderrTail = (stderrTail + c.toString('utf8')).slice(-2000);
   });
 
+  let t = 0;
   let lastProgress = 0;
-  const rl = readline.createInterface({ input: child.stdout });
+  const metaStream = child.stdio[3] as NodeJS.ReadableStream;
+  const rl = readline.createInterface({ input: metaStream });
   rl.on('line', (line) => {
-    const [pts, sceneScore, yavg] = line.split(',');
-    const t = Number(pts);
-    if (!Number.isFinite(t)) return;
+    const header = /pts_time:([\d.]+)/.exec(line);
+    if (header) {
+      t = Number(header[1]);
+      const now = Date.now();
+      if (now - lastProgress > 500) {
+        lastProgress = now;
+        const elapsedSec = (now - started) / 1000;
+        const rate = t / Math.max(0.001, elapsedSec);
+        ctx.onProgress({
+          frame: Math.round(t),
+          totalFrames: seconds,
+          fps: Math.round(rate * 4),
+          etaSec: rate > 0 ? (source.durationSec - t) / rate : null,
+          elapsedSec,
+        });
+      }
+      return;
+    }
     const idx = Math.floor(t);
     if (idx < 0 || idx >= seconds) return;
-    const sc = Number(sceneScore);
-    if (Number.isFinite(sc)) scene[idx]! += sc;
-    const y = Number(yavg);
-    if (Number.isFinite(y)) {
-      lumaSum[idx]! += y;
-      lumaCount[idx]! += 1;
-    }
-    const now = Date.now();
-    if (now - lastProgress > 500) {
-      lastProgress = now;
-      const elapsedSec = (now - started) / 1000;
-      const rate = t / Math.max(0.001, elapsedSec);
-      ctx.onProgress({
-        frame: Math.round(t),
-        totalFrames: seconds,
-        fps: Math.round(rate * 4),
-        etaSec: rate > 0 ? (source.durationSec - t) / rate : null,
-        elapsedSec,
-      });
+    if (line.startsWith('lavfi.scene_score=')) {
+      const sc = Number(line.slice('lavfi.scene_score='.length));
+      if (Number.isFinite(sc)) scene[idx]! += sc;
+    } else if (line.startsWith('lavfi.signalstats.YAVG=')) {
+      const y = Number(line.slice('lavfi.signalstats.YAVG='.length));
+      if (Number.isFinite(y)) {
+        lumaSum[idx]! += y;
+        lumaCount[idx]! += 1;
+      }
     }
   });
 

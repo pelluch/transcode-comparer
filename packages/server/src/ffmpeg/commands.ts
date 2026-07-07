@@ -194,26 +194,21 @@ export function frameWindowArgs(s: FrameWindowSpec): string[] {
   ];
 }
 
-/** escape a path for use inside a lavfi filtergraph option value */
-export function escapeLavfiPath(p: string): string {
-  return p.replace(/\\/g, '\\\\').replace(/([':,;\[\]])/g, '\\$1');
-}
-
 /**
- * ffprobe args streaming per-frame scene-change score and average luma as
- * CSV on stdout (downscaled 4 fps decode). Frame tags are streamed rather
- * than written via metadata=print files, which silently truncate on
- * filtergraph reinit (format/SAR changes mid-stream).
+ * Analysis decode streaming per-frame metadata (scene-change score, luma
+ * stats) over an extra pipe (fd 3). The source is a plain -i argument so
+ * arbitrary filenames need no filtergraph escaping (movie= chokes on
+ * apostrophes/brackets), and a pipe — unlike metadata=print to a file —
+ * survives filtergraph reinits without truncating earlier data.
  */
-export function analyzeProbeArgs(srcPath: string): string[] {
-  const graph =
-    `movie=${escapeLavfiPath(srcPath)},fps=4,scale=384:-2,` +
-    'select=gte(scene\\,0),signalstats';
+export function analyzeArgs(srcPath: string): string[] {
   return [
-    '-v', 'error',
-    '-f', 'lavfi', '-i', graph,
-    '-show_entries', 'frame=pts_time:frame_tags=lavfi.scene_score,lavfi.signalstats.YAVG',
-    '-of', 'csv=p=0',
+    '-hide_banner', '-v', 'error',
+    '-i', srcPath,
+    '-map', '0:v:0', '-an', '-sn', '-dn',
+    // pipe\\:3 — the colon needs graph-level AND option-level escaping
+    '-vf', 'fps=4,scale=384:-2,select=gte(scene\\,0),signalstats,metadata=mode=print:file=pipe\\\\:3',
+    '-f', 'null', '-',
   ];
 }
 
