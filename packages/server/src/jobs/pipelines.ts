@@ -10,7 +10,9 @@ import {
 } from '../ffmpeg/commands.js';
 import { countFrames, probePixFmt } from '../ffmpeg/probe.js';
 import { assembleMetricsResult } from '../ffmpeg/metrics-parse.js';
+import { shellQuote } from '../ffmpeg/args.js';
 import { bus } from '../store/bus.js';
+import { buildLabel, resolveFfmpeg } from '../store/ffmpegs.js';
 import { getSource } from '../store/sources.js';
 import {
   createSessionState, getSessionState, getVariant, metricsDir, mezzPath,
@@ -100,25 +102,34 @@ export function startSession(source: SourceInfo, segment: Segment): SessionState
 
 export function addVariant(st: SessionState, label: string | undefined, params: VariantParams): Variant {
   const enc = getEncoder(params.encoder); // validates encoder id
+  const encodeBinary = resolveFfmpeg(params.ffmpegId); // validates build id + presence
   const id = crypto.randomUUID().slice(0, 8);
   const autoLabel = [
     enc.id === 'custom' ? 'custom' : enc.label,
     params.quality !== undefined && enc.qualityArgs ? `${enc.qualityLabel} ${params.quality}` : null,
     params.preset && enc.presetArgs ? params.preset : null,
     params.pixFmt ?? null,
+    buildLabel(params.ffmpegId),
   ].filter(Boolean).join(' · ');
+
+  const sessionId = st.session.id;
+  const outPath = variantPath(st, id);
+  const encArgv = encodeArgs({
+    mezzPath: mezzPath(st),
+    params,
+    color: st.session.source.color,
+    outPath,
+  });
 
   const variant: Variant = {
     id,
     label: label?.trim() || autoLabel || `variant ${st.session.variants.length + 1}`,
     params,
     status: { encode: 'queued', proxy: 'queued', metrics: 'queued' },
+    encodeCommand: shellQuote([encodeBinary, ...encArgv]),
   };
   st.session.variants.push(variant);
   bus.publish({ type: 'session.update', session: st.session });
-
-  const sessionId = st.session.id;
-  const outPath = variantPath(st, id);
 
   const encodeJob = queue.add({
     kind: 'encode',
@@ -128,12 +139,8 @@ export function addVariant(st: SessionState, label: string | undefined, params: 
     dependsOn: st.mezzJobId ? [st.mezzJobId] : [],
     run: async (ctx) => {
       const res = await runFfmpeg({
-        args: encodeArgs({
-          mezzPath: mezzPath(st),
-          params,
-          color: st.session.source.color,
-          outPath,
-        }),
+        binary: encodeBinary,
+        args: encArgv,
         totalFrames: st.session.frameCount,
         onProgress: ctx.onProgress,
         signal: ctx.signal,

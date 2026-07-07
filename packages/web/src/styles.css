@@ -222,6 +222,16 @@ input.num { width: 64px; }
 .chip-failed { border-color: var(--err); color: var(--err); }
 .chip-canceled { border-color: var(--warn); color: var(--warn); }
 .vmaf-chip { color: var(--accent); font-weight: 600; font-size: 12px; }
+.cmd-box {
+  margin-top: 6px; background: var(--bg); border: 1px solid var(--border);
+  border-radius: 6px; padding: 6px 8px;
+}
+.cmd-box pre {
+  margin: 0 0 4px; font-size: 10.5px; white-space: pre-wrap; word-break: break-all;
+  color: #a8d0a8; max-height: 140px; overflow-y: auto;
+}
+.build-version { display: block; margin-top: 2px; }
+.add-build { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 
 /* ---- player ---- */
 /* bounded box the fitted grid measures itself against; the summary table

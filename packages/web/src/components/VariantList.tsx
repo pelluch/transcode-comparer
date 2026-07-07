@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { JobStatus, Variant } from '@tc/shared';
 import { api } from '../api/client';
 import { useStore } from '../store';
@@ -9,7 +10,18 @@ function chip(label: string, status: JobStatus) {
 
 function VariantRow({ v }: { v: Variant }) {
   const session = useStore((s) => s.session)!;
+  const [showCmd, setShowCmd] = useState(false);
+  const [copied, setCopied] = useState(false);
   const vmaf = v.metrics?.summary.vmaf?.mean;
+
+  const copyCmd = () => {
+    if (!v.encodeCommand) return;
+    navigator.clipboard.writeText(v.encodeCommand).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    }).catch(() => {});
+  };
+
   return (
     <div className="variant-row">
       <div className="variant-row-head">
@@ -30,7 +42,22 @@ function VariantRow({ v }: { v: Variant }) {
           <span className="muted">{fmtBytes(v.fileSizeBytes)} · {v.bitrateKbps} kbps</span>
         )}
         {vmaf !== undefined && <span className="vmaf-chip">VMAF {fmtMetric(vmaf, 1)}</span>}
+        {v.encodeCommand && (
+          <button
+            className="ghost tiny"
+            title="show the exact encode command (replicable in a terminal)"
+            onClick={() => setShowCmd(!showCmd)}
+          >
+            cmd
+          </button>
+        )}
       </div>
+      {showCmd && v.encodeCommand && (
+        <div className="cmd-box">
+          <pre className="mono">{v.encodeCommand}</pre>
+          <button className="ghost tiny" onClick={copyCmd}>{copied ? 'copied ✓' : 'copy'}</button>
+        </div>
+      )}
       {v.degraded && <div className="warn-box tiny">{v.degraded}</div>}
     </div>
   );

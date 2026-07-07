@@ -50,6 +50,24 @@ export interface VariantParams {
   pixFmt?: string;
   /** free-text extra ffmpeg output args, tokenized server-side */
   extraArgs: string;
+  /**
+   * ffmpeg build used for the ENCODE step only (decode/proxy/metrics always
+   * use the system ffmpeg). Omit or 'default' for the system binary.
+   */
+  ffmpegId?: string;
+}
+
+/** a registered ffmpeg binary usable for variant encodes */
+export interface FfmpegBuild {
+  id: string;
+  label: string;
+  path: string;
+  /** first line of -version, null when the binary can't be executed */
+  version: string | null;
+  /** names of video encoders this build offers (empty if probe failed) */
+  videoEncoders: string[];
+  missing: boolean;
+  isDefault: boolean;
 }
 
 export type JobStatus = 'queued' | 'running' | 'done' | 'failed' | 'canceled';
@@ -128,6 +146,8 @@ export interface Variant {
   bitrateKbps?: number;
   frameCount?: number;
   encodeWallSec?: number;
+  /** the exact shell-replicable encode command (for debugging in a terminal) */
+  encodeCommand?: string;
   /** set when a correctness check failed (e.g. frame count mismatch) */
   degraded?: string;
   metrics?: MetricsResult;

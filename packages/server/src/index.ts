@@ -13,6 +13,7 @@ import { eventsRoutes } from './routes/events.js';
 import { presetsRoutes } from './routes/presets.js';
 import { jobsRoutes } from './routes/jobs.js';
 import { framesRoutes } from './routes/frames.js';
+import { ffmpegsRoutes } from './routes/ffmpegs.js';
 
 const execFileP = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -71,6 +72,7 @@ async function main() {
   await app.register(presetsRoutes);
   await app.register(jobsRoutes);
   await app.register(framesRoutes);
+  await app.register(ffmpegsRoutes);
 
   app.get('/api/caps', async () => config.caps);
 

@@ -5,6 +5,13 @@
  * arrays by construction — this only mirrors familiar quoting so users can
  * paste things like: -x265-params "aq-mode=3:psy-rd=2.0"
  */
+/** render an argv as a copy-pasteable shell command (POSIX quoting) */
+export function shellQuote(argv: string[]): string {
+  return argv
+    .map((a) => (/^[A-Za-z0-9_@%+=:,.\/-]+$/.test(a) ? a : `'${a.replaceAll("'", `'\\''`)}'`))
+    .join(' ');
+}
+
 export function tokenizeArgs(input: string): string[] {
   const out: string[] = [];
   let cur = '';

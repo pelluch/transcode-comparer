@@ -21,6 +21,7 @@ export async function presetsRoutes(app: FastifyInstance) {
       preset: params.preset,
       pixFmt: params.pixFmt || undefined,
       extraArgs: params.extraArgs ?? '',
+      ffmpegId: params.ffmpegId || undefined,
     });
   });
 

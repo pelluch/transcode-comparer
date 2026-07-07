@@ -36,7 +36,13 @@ export interface CreateVariantRequest {
     preset?: string;
     pixFmt?: string;
     extraArgs: string;
+    ffmpegId?: string;
   };
+}
+
+export interface AddFfmpegRequest {
+  path: string;
+  label?: string;
 }
 
 export interface SavePresetRequest {

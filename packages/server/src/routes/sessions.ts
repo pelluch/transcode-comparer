@@ -68,13 +68,19 @@ export async function sessionsRoutes(app: FastifyInstance) {
       } catch (err: any) {
         return reply.code(400).send({ error: `extra args: ${err.message}` });
       }
-      const variant = addVariant(st, label, {
-        encoder: params.encoder,
-        quality: params.quality,
-        preset: params.preset,
-        pixFmt: params.pixFmt || undefined,
-        extraArgs: params.extraArgs ?? '',
-      });
+      let variant;
+      try {
+        variant = addVariant(st, label, {
+          encoder: params.encoder,
+          quality: params.quality,
+          preset: params.preset,
+          pixFmt: params.pixFmt || undefined,
+          extraArgs: params.extraArgs ?? '',
+          ffmpegId: params.ffmpegId || undefined,
+        });
+      } catch (err: any) {
+        return reply.code(400).send({ error: err.message });
+      }
       return variant;
     },
   );

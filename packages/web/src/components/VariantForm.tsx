@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { FfmpegBuild } from '@tc/shared';
 import { ENCODERS, getEncoder } from '@tc/shared';
 import { api } from '../api/client';
 import { useStore } from '../store';
@@ -7,6 +8,12 @@ export function VariantForm() {
   const session = useStore((s) => s.session)!;
   const presets = useStore((s) => s.presets);
   const setPresets = useStore((s) => s.setPresets);
+
+  const [builds, setBuilds] = useState<FfmpegBuild[]>([]);
+  const [ffmpegId, setFfmpegId] = useState('default');
+  const [addingBuild, setAddingBuild] = useState(false);
+  const [buildPath, setBuildPath] = useState('');
+  const [buildLabelInput, setBuildLabelInput] = useState('');
 
   const [encoder, setEncoder] = useState('libx265');
   const enc = getEncoder(encoder);
@@ -28,7 +35,42 @@ export function VariantForm() {
 
   useEffect(() => {
     api.listPresets().then(setPresets).catch(() => {});
+    api.listFfmpegs().then(setBuilds).catch(() => {});
   }, [setPresets]);
+
+  const selectedBuild = builds.find((b) => b.id === ffmpegId);
+  const buildLacksEncoder =
+    selectedBuild !== undefined &&
+    !selectedBuild.missing &&
+    selectedBuild.videoEncoders.length > 0 &&
+    enc.codecArg !== null &&
+    !selectedBuild.videoEncoders.includes(enc.codecArg);
+
+  const submitBuild = async () => {
+    if (!buildPath.trim()) return;
+    setError(null);
+    try {
+      const b = await api.addFfmpeg(buildPath.trim(), buildLabelInput.trim() || undefined);
+      setBuilds(await api.listFfmpegs());
+      setFfmpegId(b.id);
+      setAddingBuild(false);
+      setBuildPath('');
+      setBuildLabelInput('');
+    } catch (e: any) {
+      setError(`ffmpeg build: ${e.message}`);
+    }
+  };
+
+  const removeBuild = async () => {
+    if (!selectedBuild || selectedBuild.isDefault) return;
+    try {
+      await api.deleteFfmpeg(selectedBuild.id);
+      setBuilds(await api.listFfmpegs());
+      setFfmpegId('default');
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
 
   const pickEncoder = (id: string) => {
     const e = getEncoder(id);
@@ -44,6 +86,7 @@ export function VariantForm() {
     preset: enc.presetArgs ? preset : undefined,
     pixFmt: pixFmt || undefined,
     extraArgs,
+    ffmpegId: ffmpegId !== 'default' ? ffmpegId : undefined,
   });
 
   const add = async () => {
@@ -68,6 +111,11 @@ export function VariantForm() {
     setPreset(p.params.preset ?? e.presetDefault);
     setPixFmt(p.params.pixFmt ?? '');
     setExtraArgs(p.params.extraArgs);
+    setFfmpegId(
+      p.params.ffmpegId && builds.some((b) => b.id === p.params.ffmpegId)
+        ? p.params.ffmpegId
+        : 'default',
+    );
   };
 
   const savePreset = async () => {
@@ -99,12 +147,65 @@ export function VariantForm() {
       </div>
 
       <div className="form-row">
+        <label>ffmpeg build (encode only)</label>
+        <div className="inline">
+          <select
+            value={ffmpegId}
+            onChange={(e) => {
+              if (e.target.value === '__add') setAddingBuild(true);
+              else setFfmpegId(e.target.value);
+            }}
+            title={selectedBuild?.version ?? undefined}
+          >
+            {builds.map((b) => (
+              <option key={b.id} value={b.id} disabled={b.missing}>
+                {b.label}{b.missing ? ' (missing)' : ''}
+              </option>
+            ))}
+            <option value="__add">+ add build…</option>
+          </select>
+          {selectedBuild && !selectedBuild.isDefault && (
+            <button className="ghost tiny" title="remove this build from the list" onClick={removeBuild}>✕</button>
+          )}
+        </div>
+        {selectedBuild?.version && (
+          <span className="sub build-version">{selectedBuild.version}</span>
+        )}
+        {addingBuild && (
+          <div className="add-build">
+            <input
+              className="mono"
+              placeholder="/path/to/static/ffmpeg"
+              value={buildPath}
+              onChange={(e) => setBuildPath(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') submitBuild(); }}
+            />
+            <input
+              placeholder="label (optional)"
+              value={buildLabelInput}
+              onChange={(e) => setBuildLabelInput(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') submitBuild(); }}
+            />
+            <div className="inline">
+              <button className="tiny" onClick={submitBuild}>add</button>
+              <button className="ghost tiny" onClick={() => setAddingBuild(false)}>cancel</button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="form-row">
         <label>encoder</label>
         <select value={encoder} onChange={(e) => pickEncoder(e.target.value)}>
           {ENCODERS.map((e) => (
             <option key={e.id} value={e.id}>{e.label}</option>
           ))}
         </select>
+        {buildLacksEncoder && (
+          <div className="warn-box tiny">
+            "{selectedBuild!.label}" has no {enc.codecArg} encoder — the encode will fail.
+          </div>
+        )}
       </div>
 
       {enc.qualityArgs && (
