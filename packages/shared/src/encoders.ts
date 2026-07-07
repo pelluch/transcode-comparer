@@ -28,6 +28,12 @@ const X26X_PRESETS = [
   'medium', 'slow', 'slower', 'veryslow', 'placebo',
 ];
 
+// NVENC presets: p1 (fastest) .. p7 (slowest/best quality)
+const NVENC_PRESETS = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'];
+// Constant-quality VBR: -cq drives quality, -b:v 0 lifts the bitrate cap so
+// -cq is fully in control (the standard NVENC constant-quality recipe).
+const nvencQualityArgs = (q: number) => ['-rc', 'vbr', '-cq', String(q), '-b:v', '0'];
+
 const range = (a: number, b: number) =>
   Array.from({ length: b - a + 1 }, (_, i) => String(a + i));
 
@@ -116,6 +122,50 @@ export const ENCODERS: EncoderCaps[] = [
     presets: range(0, 5),
     presetDefault: '2',
     pixFmts: ['yuv420p', 'yuv420p10le'],
+  },
+  {
+    id: 'h264_nvenc',
+    label: 'NVENC H.264 (GPU)',
+    codecArg: 'h264_nvenc',
+    qualityArgs: nvencQualityArgs,
+    qualityLabel: 'CQ',
+    qualityRange: [0, 51],
+    qualityDefault: 24,
+    presetArgs: (p) => ['-preset', p],
+    presetLabel: 'Preset (p7=slowest)',
+    presets: NVENC_PRESETS,
+    presetDefault: 'p5',
+    // h264_nvenc has no 10-bit path; 8-bit 4:2:0 only here
+    pixFmts: ['yuv420p'],
+  },
+  {
+    id: 'hevc_nvenc',
+    label: 'NVENC HEVC (GPU)',
+    codecArg: 'hevc_nvenc',
+    qualityArgs: nvencQualityArgs,
+    qualityLabel: 'CQ',
+    qualityRange: [0, 51],
+    qualityDefault: 24,
+    presetArgs: (p) => ['-preset', p],
+    presetLabel: 'Preset (p7=slowest)',
+    presets: NVENC_PRESETS,
+    presetDefault: 'p5',
+    // NVENC 10-bit is p010le, not yuv420p10le
+    pixFmts: ['yuv420p', 'p010le'],
+  },
+  {
+    id: 'av1_nvenc',
+    label: 'NVENC AV1 (GPU, RTX 40+)',
+    codecArg: 'av1_nvenc',
+    qualityArgs: nvencQualityArgs,
+    qualityLabel: 'CQ',
+    qualityRange: [0, 51],
+    qualityDefault: 28,
+    presetArgs: (p) => ['-preset', p],
+    presetLabel: 'Preset (p7=slowest)',
+    presets: NVENC_PRESETS,
+    presetDefault: 'p5',
+    pixFmts: ['yuv420p', 'p010le'],
   },
   {
     id: 'custom',

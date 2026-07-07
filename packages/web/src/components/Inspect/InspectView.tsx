@@ -56,7 +56,7 @@ function InspectTile(p: TileProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
-  const dragRef = useRef<{ kind: 'pan' | 'wipe'; lastX: number; lastY: number } | null>(null);
+  const dragRef = useRef<{ lastX: number; lastY: number } | null>(null);
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -131,16 +131,18 @@ function InspectTile(p: TileProps) {
     e.preventDefault();
     const t = effective();
     if (!t || !p.loaded) return;
+    dragRef.current = { lastX: e.clientX, lastY: e.clientY };
+  };
+
+  // In wipe mode the divider follows the bare cursor — no click needed.
+  // Skip while a pan drag is in progress so dragging pans instead of wiping.
+  const onMouseMove = (e: React.MouseEvent) => {
+    if (p.mode !== 'wipe' || p.isReference || dragRef.current) return;
+    const t = effective();
+    if (!t || !p.loaded) return;
     const rect = canvasRef.current!.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    if (p.mode === 'wipe' && !p.isReference) {
-      const dividerX = p.wipe * p.loaded.img.naturalWidth * t.scale + t.ox;
-      if (Math.abs(x - dividerX) < 10) {
-        dragRef.current = { kind: 'wipe', lastX: e.clientX, lastY: e.clientY };
-        return;
-      }
-    }
-    dragRef.current = { kind: 'pan', lastX: e.clientX, lastY: e.clientY };
+    const imgX = (e.clientX - rect.left - t.ox) / t.scale;
+    p.onWipe(Math.max(0, Math.min(1, imgX / p.loaded.img.naturalWidth)));
   };
 
   useEffect(() => {
@@ -148,16 +150,9 @@ function InspectTile(p: TileProps) {
       const d = dragRef.current;
       const t = effective();
       if (!d || !t || !p.loaded) return;
-      if (d.kind === 'pan') {
-        p.onTransform({ ...t, ox: t.ox + (e.clientX - d.lastX), oy: t.oy + (e.clientY - d.lastY) });
-        d.lastX = e.clientX;
-        d.lastY = e.clientY;
-      } else {
-        const rect = canvasRef.current!.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const imgX = (x - t.ox) / t.scale;
-        p.onWipe(Math.max(0, Math.min(1, imgX / p.loaded.img.naturalWidth)));
-      }
+      p.onTransform({ ...t, ox: t.ox + (e.clientX - d.lastX), oy: t.oy + (e.clientY - d.lastY) });
+      d.lastX = e.clientX;
+      d.lastY = e.clientY;
     };
     const onUp = () => { dragRef.current = null; };
     window.addEventListener('mousemove', onMove);
@@ -178,6 +173,7 @@ function InspectTile(p: TileProps) {
       style={{ aspectRatio: `${p.aspect}` }}
       onWheel={onWheel}
       onMouseDown={onMouseDown}
+      onMouseMove={onMouseMove}
     >
       <canvas ref={canvasRef} style={{ width: '100%', height: '100%' }} />
       <span className="cell-label">
@@ -347,7 +343,7 @@ export function InspectView() {
       <p className="hint">
         Ground truth: frames are decoded from the actual encoded files (not playback proxies).
         Scroll to zoom (synced across tiles), drag to pan, ←/→ to step frames.
-        {mode === 'wipe' && ' Drag the white divider — left of it is the source.'}
+        {mode === 'wipe' && ' Move the cursor across a tile to wipe — left of the divider is the source.'}
       </p>
     </div>
   );

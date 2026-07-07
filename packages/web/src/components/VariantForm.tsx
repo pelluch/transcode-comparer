@@ -27,9 +27,11 @@ export function VariantForm() {
   const quality = Number.isFinite(Number(qualityStr)) && qualityStr.trim() !== ''
     ? clampQuality(Number(qualityStr))
     : undefined;
-  // default to 10-bit whenever the encoder supports it
+  // default to 10-bit whenever the encoder supports it (NVENC uses p010le)
   const defaultPixFmt = (e: ReturnType<typeof getEncoder>) =>
-    e.pixFmts.includes('yuv420p10le') ? 'yuv420p10le' : '';
+    e.pixFmts.includes('yuv420p10le') ? 'yuv420p10le'
+      : e.pixFmts.includes('p010le') ? 'p010le'
+      : '';
   const [pixFmt, setPixFmt] = useState(defaultPixFmt(enc));
   const [extraArgs, setExtraArgs] = useState('');
   const [label, setLabel] = useState('');
