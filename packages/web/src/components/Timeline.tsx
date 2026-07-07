@@ -103,15 +103,16 @@ export function Timeline({ source, sel, onChange }: Props) {
 
   // ---- overview interactions: move or resize the zoom window ----
   const EDGE_PX = 7;
-  /** minimum rendered width of the zoom window — also the hit-test shape */
+  /** below this true width the window is move-only (resize via wheel) */
   const WIN_MIN_PX = 16;
+  /** rendered rect stays honest: true width, floored only for visibility */
   const ovWinRect = useCallback(() => {
     let x0 = (view.start / dur) * ovW;
     let x1 = (view.end / dur) * ovW;
-    if (x1 - x0 < WIN_MIN_PX) {
+    if (x1 - x0 < 3) {
       const c = (x0 + x1) / 2;
-      x0 = c - WIN_MIN_PX / 2;
-      x1 = c + WIN_MIN_PX / 2;
+      x0 = c - 1.5;
+      x1 = c + 1.5;
     }
     return { x0, x1 };
   }, [view, dur, ovW]);
@@ -121,12 +122,13 @@ export function Timeline({ source, sel, onChange }: Props) {
     const rect = ovRef.current!.getBoundingClientRect();
     const x = clientX - rect.left;
     const { x0, x1 } = ovWinRect();
-    // when the true window is narrower than the rendered minimum, 1px of
-    // mouse travel is many seconds — edge-resizing is meaningless (and reads
-    // as the box teleporting). The box only moves; width changes via wheel.
+    // when the true window is very narrow, 1px of mouse travel is many
+    // seconds — edge-resizing is meaningless. The box only moves (with a
+    // generous grab zone around it); width changes via wheel.
     const trueW = (viewLen / dur) * ovW;
     if (trueW < WIN_MIN_PX + 4) {
-      return x >= x0 - EDGE_PX && x <= x1 + EDGE_PX ? 'window' : 'outside';
+      const mid = (x0 + x1) / 2;
+      return Math.abs(x - mid) <= Math.max(trueW / 2 + EDGE_PX, 12) ? 'window' : 'outside';
     }
     if (Math.abs(x - x0) <= EDGE_PX) return 'win-l';
     if (Math.abs(x - x1) <= EDGE_PX) return 'win-r';
