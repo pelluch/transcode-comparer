@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import type { Job, Segment, SourceInfo, Variant, VariantParams } from '@tc/shared';
+import type { Job, Segment, SourceInfo, Variant, VariantParams, VmafModel } from '@tc/shared';
 import { getEncoder } from '@tc/shared';
 import { queue } from './queue.js';
 import { runFfmpeg } from './runner.js';
@@ -19,8 +19,6 @@ import {
   createSessionState, getSessionState, getVariant, metricsDir, mezzPath,
   proxyPath, removeSessionState, variantPath, type SessionState,
 } from '../store/sessions.js';
-
-const DEFAULT_VMAF_MODEL = 'vmaf_v0.6.1';
 
 function is10bitPlus(pixFmt: string): boolean {
   return /(10|12|14|16)(le|be)/.test(pixFmt);
@@ -62,8 +60,8 @@ export function startAnalyze(source: SourceInfo): void {
   });
 }
 
-export function startSession(source: SourceInfo, segment: Segment): SessionState {
-  const st = createSessionState(source, segment);
+export function startSession(source: SourceInfo, segment: Segment, vmafModel: VmafModel): SessionState {
+  const st = createSessionState(source, segment, vmafModel);
   const totalFrames = st.session.frameCount;
 
   const mezzJob = queue.add({
@@ -218,7 +216,7 @@ export function addVariant(st: SessionState, label: string | undefined, params: 
           distortedPath: outPath,
           referencePath: mezzPath(st),
           metricPixFmt: use10 ? 'yuv420p10le' : 'yuv420p',
-          vmafModel: DEFAULT_VMAF_MODEL,
+          vmafModel: st.session.vmafModel,
           ...logs,
         }),
         totalFrames: st.session.frameCount,

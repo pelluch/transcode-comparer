@@ -1,4 +1,5 @@
 import type { PooledMetric } from '@tc/shared';
+import { VMAF_MODELS } from '@tc/shared';
 import { useStore } from '../../store';
 import { fmtBytes, fmtMetric } from '../../util/format';
 
@@ -20,6 +21,8 @@ export function SummaryTable() {
   const bestVmaf = Math.max(...vs.map((v) => v.metrics?.summary.vmaf?.mean ?? -1));
   const smallest = Math.min(...vs.map((v) => v.fileSizeBytes ?? Infinity));
   const srcKbps = session.source.bitrateKbps;
+  const vmafModelLabel =
+    VMAF_MODELS.find((m) => m.id === session.vmafModel)?.label ?? session.vmafModel;
 
   return (
     <div className="summary-wrap">
@@ -29,7 +32,9 @@ export function SummaryTable() {
             <th>variant</th>
             <th>size</th>
             <th>bitrate</th>
-            <th>VMAF</th>
+            <th title={`VMAF model: ${session.vmafModel}`}>
+              VMAF<span className="sub"> {vmafModelLabel}</span>
+            </th>
             <th>SSIM</th>
             <th>PSNR-Y</th>
             <th>XPSNR-Y</th>

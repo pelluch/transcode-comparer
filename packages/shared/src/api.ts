@@ -1,4 +1,5 @@
 import type { Job, Session, SourceInfo, SuggestedSegment, Variant } from './types.js';
+import type { VmafModel } from './metrics.js';
 
 export interface SuggestionsResponse {
   status: 'none' | 'running' | 'ready';
@@ -31,6 +32,8 @@ export interface CreateSessionRequest {
     durationSec: number;
     deinterlace: boolean;
   };
+  /** omit to auto-pick from source resolution (see defaultVmafModel) */
+  vmafModel?: VmafModel;
 }
 
 export interface CreateVariantRequest {

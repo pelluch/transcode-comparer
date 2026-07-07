@@ -1,6 +1,6 @@
 import type {
   ColorInfo, CreateVariantRequest, FfmpegBuild, FilesResponse, Preset, Session,
-  SourceInfo, SuggestionsResponse, Variant,
+  SourceInfo, SuggestionsResponse, Variant, VmafModel,
 } from '@tc/shared';
 
 async function j<T>(url: string, init?: RequestInit): Promise<T> {
@@ -26,8 +26,12 @@ export const api = {
   createSource: (path: string) =>
     j<SourceInfo>('/api/sources', { method: 'POST', body: JSON.stringify({ path }) }),
 
-  createSession: (sourceId: string, segment: { startSec: number; durationSec: number; deinterlace: boolean }) =>
-    j<Session>('/api/sessions', { method: 'POST', body: JSON.stringify({ sourceId, segment }) }),
+  createSession: (
+    sourceId: string,
+    segment: { startSec: number; durationSec: number; deinterlace: boolean },
+    vmafModel?: VmafModel,
+  ) =>
+    j<Session>('/api/sessions', { method: 'POST', body: JSON.stringify({ sourceId, segment, vmafModel }) }),
 
   deleteSession: (id: string) =>
     j<{ ok: true }>(`/api/sessions/${id}`, { method: 'DELETE' }),

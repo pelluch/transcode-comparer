@@ -57,8 +57,11 @@ clips. See README.md for architecture; the original design doc lives at
 
 ## Remaining roadmap (agreed with Pablo)
 
-- M4 leftover: **VMAF model selector** (`vmaf_4k_v0.6.1` for UHD; model is
-  hardcoded `vmaf_v0.6.1` in `jobs/pipelines.ts`).
+- ~~M4 leftover: VMAF model selector~~ **done** — HD/4K model is a
+  per-session field (`Session.vmafModel`), chosen at session creation and
+  auto-defaulted from source resolution (`defaultVmafModel`, UHD→4K). The
+  registry lives in `packages/shared/src/metrics.ts`; the metrics job reads
+  `st.session.vmafModel`. Fixed per session so all variants stay comparable.
 - M5 stretch: persistent decode worker for instant thumbnails, exportable
   comparison report, WebCodecs/mosaic playback (only if rVFC sync ever
   falls short), server-side full-depth heatmap.

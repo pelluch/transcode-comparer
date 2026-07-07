@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { CreateSessionRequest, CreateVariantRequest } from '@tc/shared';
-import { getEncoder } from '@tc/shared';
+import { defaultVmafModel, getEncoder, isVmafModel } from '@tc/shared';
 import { tokenizeArgs } from '../ffmpeg/args.js';
 import { addVariant, deleteSession, deleteVariant, startSession } from '../jobs/pipelines.js';
 import { getSource } from '../store/sources.js';
@@ -11,9 +11,12 @@ const MAX_CLIP_SEC = 600;
 
 export async function sessionsRoutes(app: FastifyInstance) {
   app.post<{ Body: CreateSessionRequest }>('/api/sessions', async (req, reply) => {
-    const { sourceId, segment } = req.body ?? {};
+    const { sourceId, segment, vmafModel } = req.body ?? {};
     const source = sourceId ? getSource(sourceId) : undefined;
     if (!source) return reply.code(404).send({ error: 'source not found' });
+    if (vmafModel !== undefined && !isVmafModel(vmafModel)) {
+      return reply.code(400).send({ error: 'invalid vmafModel' });
+    }
     if (
       !segment ||
       !Number.isFinite(segment.startSec) || segment.startSec < 0 ||
@@ -31,7 +34,7 @@ export async function sessionsRoutes(app: FastifyInstance) {
       startSec: segment.startSec,
       durationSec: segment.durationSec,
       deinterlace: Boolean(segment.deinterlace),
-    });
+    }, vmafModel ?? defaultVmafModel(source.width, source.height));
     return st.session;
   });
 

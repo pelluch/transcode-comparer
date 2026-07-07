@@ -1,7 +1,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
-import type { Segment, Session, SourceInfo, Variant } from '@tc/shared';
+import type { Segment, Session, SourceInfo, Variant, VmafModel } from '@tc/shared';
 import { sessionsDir } from '../config.js';
 
 export interface SessionState {
@@ -13,7 +13,11 @@ export interface SessionState {
 
 const sessions = new Map<string, SessionState>();
 
-export function createSessionState(source: SourceInfo, segment: Segment): SessionState {
+export function createSessionState(
+  source: SourceInfo,
+  segment: Segment,
+  vmafModel: VmafModel,
+): SessionState {
   const id = crypto.randomUUID().slice(0, 8);
   const dir = path.join(sessionsDir(), id);
   fs.mkdirSync(path.join(dir, 'variants'), { recursive: true });
@@ -27,6 +31,7 @@ export function createSessionState(source: SourceInfo, segment: Segment): Sessio
     segment,
     fps,
     frameCount: Math.round(segment.durationSec * fps),
+    vmafModel,
     mezzanine: { status: 'queued' },
     sourceProxy: 'queued',
     variants: [],

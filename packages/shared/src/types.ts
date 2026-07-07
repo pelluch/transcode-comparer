@@ -1,3 +1,5 @@
+import type { VmafModel } from './metrics.js';
+
 export interface ColorInfo {
   /** 'tv' (limited/mpeg) or 'pc' (full/jpeg) */
   range: 'tv' | 'pc';
@@ -165,6 +167,8 @@ export interface Session {
   segment: Segment;
   fps: number;
   frameCount: number;
+  /** VMAF model used for every variant's metrics in this session */
+  vmafModel: VmafModel;
   mezzanine: MezzanineInfo;
   sourceProxy: JobStatus;
   variants: Variant[];

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { SourceInfo, SuggestedSegment } from '@tc/shared';
+import type { SourceInfo, SuggestedSegment, VmafModel } from '@tc/shared';
+import { VMAF_MODELS, defaultVmafModel } from '@tc/shared';
 import { api } from '../api/client';
 import { useStore } from '../store';
 import { fmtBytes, fmtTime } from '../util/format';
@@ -97,6 +98,9 @@ export function ClipView() {
   const interlaced = source.fieldOrder !== 'progressive' && source.fieldOrder !== 'unknown';
   const isHdr = source.color.transfer === 'smpte2084' || source.color.transfer === 'arib-std-b67';
   const [deinterlace, setDeinterlace] = useState(interlaced);
+  const [vmafModel, setVmafModel] = useState<VmafModel>(
+    defaultVmafModel(source.width, source.height),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -157,7 +161,7 @@ export function ClipView() {
     setBusy(true);
     setError(null);
     try {
-      const newSession = await api.createSession(source.id, { ...sel, deinterlace });
+      const newSession = await api.createSession(source.id, { ...sel, deinterlace }, vmafModel);
       if (session) api.deleteSession(session.id).catch(() => {});
       setSession(newSession);
       setView('compare');
@@ -284,6 +288,14 @@ export function ClipView() {
             deinterlace (bwdif)
           </label>
         )}
+        <label title="VMAF is trained per viewing setup; pick the model matching how this content is watched. Applies to every variant in the comparison.">
+          VMAF model
+          <select value={vmafModel} onChange={(e) => setVmafModel(e.target.value as VmafModel)}>
+            {VMAF_MODELS.map((m) => (
+              <option key={m.id} value={m.id} title={m.hint}>{m.label}</option>
+            ))}
+          </select>
+        </label>
         <span className="mono sel-times">
           {fmtTime(sel.startSec)} → {fmtTime(sel.startSec + sel.durationSec)}
         </span>
