@@ -21,6 +21,8 @@ export async function filesRoutes(app: FastifyInstance) {
     const entries: FileEntry[] = [];
     for (const name of names) {
       if (name.startsWith('.')) continue;
+      // Jellyfin/Plex preview-thumbnail folders — noise in a media library
+      if (name.endsWith('.trickplay')) continue;
       const full = path.join(dir, name);
       try {
         const st = await fs.stat(full);

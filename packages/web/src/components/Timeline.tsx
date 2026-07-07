@@ -20,6 +20,8 @@ interface Props {
   onChange: (sel: Sel) => void;
   suggestions?: SuggestedSegment[];
   onPickSuggestion?: (s: SuggestedSegment) => void;
+  /** bump the nonce to zoom the detail view to the given range */
+  focusRequest?: { startSec: number; endSec: number; nonce: number };
 }
 
 const OVERVIEW_H = 84;
@@ -55,7 +57,7 @@ function useWidth(ref: React.RefObject<HTMLDivElement | null>): number {
  * sub-second precision. Drag on the detail strip marks the segment;
  * wheel zooms; dragging on the overview moves the zoom window.
  */
-export function Timeline({ source, sel, onChange, suggestions, onPickSuggestion }: Props) {
+export function Timeline({ source, sel, onChange, suggestions, onPickSuggestion, focusRequest }: Props) {
   const dur = source.durationSec;
   const [view, setView] = useState(() => {
     // start zoomed to a window around the default selection so the detail
@@ -242,6 +244,14 @@ export function Timeline({ source, sel, onChange, suggestions, onPickSuggestion 
     const pad = Math.max(1, sel.durationSec * 0.5);
     setView(clampView(sel.startSec - pad, sel.startSec + sel.durationSec + pad));
   };
+
+  // external focus (e.g. clicking a suggested segment) zooms the view there
+  useEffect(() => {
+    if (!focusRequest) return;
+    const pad = Math.max(1, (focusRequest.endSec - focusRequest.startSec) * 0.5);
+    setView(clampView(focusRequest.startSec - pad, focusRequest.endSec + pad));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRequest?.nonce]);
 
   // ---- thumbnail slots (all on-demand, snapped to a grid for cache hits) ----
   const slotsFor = (stripW: number, stripH: number, rangeStart: number, rangeLen: number) => {

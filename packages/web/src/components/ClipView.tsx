@@ -138,8 +138,14 @@ export function ClipView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [analyzeJob?.status, suggestState]);
 
+  const [focusRequest, setFocusRequest] = useState<{ startSec: number; endSec: number; nonce: number }>();
   const pickSuggestion = (s: SuggestedSegment) => {
     setSel({ startSec: s.startSec, durationSec: s.durationSec });
+    setFocusRequest({
+      startSec: s.startSec,
+      endSec: s.startSec + s.durationSec,
+      nonce: (focusRequest?.nonce ?? 0) + 1,
+    });
   };
 
   const mezzEst = estimateMezzBytes(
@@ -216,6 +222,7 @@ export function ClipView() {
         onChange={setSel}
         suggestions={suggestions}
         onPickSuggestion={pickSuggestion}
+        focusRequest={focusRequest}
       />
       {suggestions.length > 0 && (
         <div className="suggestion-chips">
