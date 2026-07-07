@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { proxyUrl } from '../../api/client';
 import { useStore } from '../../store';
 import { fmtTimecode } from '../../util/format';
@@ -176,9 +176,47 @@ export function GridPlayer() {
   const aspect = displayAspect(session.source);
   const { ref: gridWrapRef, gridStyle } = useFittedGrid(streams.length, aspect);
 
+  // user-resizable grid height (drag the handle under the grid); persisted
+  const [gridH, setGridH] = useState<number | null>(() => {
+    const v = Number(localStorage.getItem('tc.playerGridH'));
+    return Number.isFinite(v) && v >= 160 ? v : null;
+  });
+  const resizeRef = useRef<{ startY: number; startH: number } | null>(null);
+  const onHandleDown = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const h = gridWrapRef.current?.clientHeight ?? 400;
+    resizeRef.current = { startY: e.clientY, startH: h };
+  };
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => {
+      const r = resizeRef.current;
+      if (!r) return;
+      const h = Math.max(160, Math.min(window.innerHeight - 160, r.startH + e.clientY - r.startY));
+      setGridH(h);
+    };
+    const onUp = () => {
+      if (resizeRef.current) {
+        const h = gridWrapRef.current?.clientHeight;
+        if (h) localStorage.setItem('tc.playerGridH', String(h));
+      }
+      resizeRef.current = null;
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   return (
     <div className="grid-player">
-      <div ref={gridWrapRef} className="player-grid-wrap">
+      <div
+        ref={gridWrapRef}
+        className="player-grid-wrap"
+        style={gridH !== null ? { height: gridH } : undefined}
+      >
         <div style={gridStyle}>
           {streams.map((s) => (
             <div key={s.id} className="player-cell" style={{ aspectRatio: `${aspect}` }}>
@@ -206,6 +244,12 @@ export function GridPlayer() {
           ))}
         </div>
       </div>
+
+      <div
+        className="grid-resize-handle"
+        title="drag to resize the player area"
+        onMouseDown={onHandleDown}
+      />
 
       <div className="player-controls">
         <button className="primary" onClick={() => setPlaying(!playing)} disabled={readyIds.length === 0}>

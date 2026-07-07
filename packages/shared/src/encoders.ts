@@ -43,7 +43,7 @@ export const ENCODERS: EncoderCaps[] = [
     presetArgs: (p) => ['-preset', p],
     presetLabel: 'Preset',
     presets: X26X_PRESETS,
-    presetDefault: 'medium',
+    presetDefault: 'slow',
     pixFmts: ['yuv420p', 'yuv420p10le'],
   },
   {
@@ -57,7 +57,7 @@ export const ENCODERS: EncoderCaps[] = [
     presetArgs: (p) => ['-preset', p],
     presetLabel: 'Preset (0=slowest)',
     presets: range(0, 13),
-    presetDefault: '6',
+    presetDefault: '4',
     pixFmts: ['yuv420p', 'yuv420p10le'],
   },
   {
@@ -86,7 +86,7 @@ export const ENCODERS: EncoderCaps[] = [
     presetArgs: (p) => ['-speed', p],
     presetLabel: 'Speed (0=slowest)',
     presets: range(0, 10),
-    presetDefault: '6',
+    presetDefault: '4',
     pixFmts: ['yuv420p', 'yuv420p10le'],
   },
   {
@@ -100,7 +100,7 @@ export const ENCODERS: EncoderCaps[] = [
     presetArgs: (p) => ['-preset', p],
     presetLabel: 'Preset',
     presets: X26X_PRESETS,
-    presetDefault: 'medium',
+    presetDefault: 'slow',
     pixFmts: ['yuv420p', 'yuv420p10le'],
   },
   {

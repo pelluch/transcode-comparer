@@ -27,7 +27,10 @@ export function VariantForm() {
   const quality = Number.isFinite(Number(qualityStr)) && qualityStr.trim() !== ''
     ? clampQuality(Number(qualityStr))
     : undefined;
-  const [pixFmt, setPixFmt] = useState('');
+  // default to 10-bit whenever the encoder supports it
+  const defaultPixFmt = (e: ReturnType<typeof getEncoder>) =>
+    e.pixFmts.includes('yuv420p10le') ? 'yuv420p10le' : '';
+  const [pixFmt, setPixFmt] = useState(defaultPixFmt(enc));
   const [extraArgs, setExtraArgs] = useState('');
   const [label, setLabel] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -77,7 +80,7 @@ export function VariantForm() {
     setEncoder(id);
     setQualityStr(String(e.qualityDefault));
     setPreset(e.presetDefault);
-    setPixFmt('');
+    setPixFmt(defaultPixFmt(e));
   };
 
   const currentParams = () => ({
