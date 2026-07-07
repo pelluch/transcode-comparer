@@ -1,4 +1,9 @@
-import type { Job, Session, SourceInfo, Variant } from './types.js';
+import type { Job, Session, SourceInfo, SuggestedSegment, Variant } from './types.js';
+
+export interface SuggestionsResponse {
+  status: 'none' | 'running' | 'ready';
+  suggestions: SuggestedSegment[];
+}
 
 /** Server-side directory listing for the source picker */
 export interface FileEntry {

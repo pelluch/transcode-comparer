@@ -1,9 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import type { SourceInfo } from '@tc/shared';
+import type { SourceInfo, SuggestedSegment } from '@tc/shared';
 import { api } from '../api/client';
 import { useStore } from '../store';
 import { fmtBytes, fmtTime } from '../util/format';
 import { Timeline, type Sel } from './Timeline';
+
+export const REASON_COLORS: Record<SuggestedSegment['reason'], string> = {
+  complexity: '#ff9f43',
+  motion: '#4da3ff',
+  dark: '#b07cf0',
+};
+const REASON_LABELS: Record<SuggestedSegment['reason'], string> = {
+  complexity: 'high bitrate',
+  motion: 'motion/cuts',
+  dark: 'dark scene',
+};
 
 const SOFT_MAX_SEC = 60;
 
@@ -89,6 +100,48 @@ export function ClipView() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // assisted segment suggestions — user-triggered, analysis cached per source
+  const [suggestions, setSuggestions] = useState<SuggestedSegment[]>([]);
+  const [suggestState, setSuggestState] = useState<'idle' | 'analyzing' | 'ready'>('idle');
+  const jobs = useStore((s) => s.jobs);
+  const analyzeJob = Object.values(jobs).find(
+    (j) => j.kind === 'analyze' && j.sourceId === source.id,
+  );
+
+  const fetchSuggestions = async () => {
+    try {
+      const res = await api.suggestions(source.id, sel.durationSec);
+      if (res.status === 'ready') {
+        setSuggestions(res.suggestions);
+        setSuggestState('ready');
+      }
+    } catch { /* ignore */ }
+  };
+
+  const requestSuggestions = async () => {
+    setError(null);
+    try {
+      const res = await api.analyze(source.id);
+      if (res.status === 'ready') await fetchSuggestions();
+      else setSuggestState('analyzing');
+    } catch (e: any) {
+      setError(e.message);
+    }
+  };
+
+  // analysis finished -> pull suggestions for the current clip length
+  useEffect(() => {
+    if (suggestState === 'analyzing' && analyzeJob?.status === 'done') void fetchSuggestions();
+    if (suggestState === 'analyzing' && (analyzeJob?.status === 'failed' || analyzeJob?.status === 'canceled')) {
+      setSuggestState('idle');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [analyzeJob?.status, suggestState]);
+
+  const pickSuggestion = (s: SuggestedSegment) => {
+    setSel({ startSec: s.startSec, durationSec: s.durationSec });
+  };
+
   const mezzEst = estimateMezzBytes(
     source.width, source.height, source.fps, sel.durationSec, source.bitDepth,
   );
@@ -138,11 +191,48 @@ export function ClipView() {
         </div>
       </div>
 
-      <p className="hint">
-        Top strip = whole file: drag the white box to move around. Bottom strip = zoomed view:
-        drag to mark the clip, scroll to zoom.
-      </p>
-      <Timeline key={source.id} source={source} sel={sel} onChange={setSel} />
+      <div className="suggest-bar">
+        <p className="hint">
+          Top strip = whole file: drag the white box to move around. Bottom strip = zoomed view:
+          drag to mark the clip, scroll to zoom.
+        </p>
+        <button
+          className="ghost"
+          disabled={suggestState === 'analyzing'}
+          title="Analyze the file (bitrate, motion, dark scenes) and suggest hard-to-encode segments of the current clip length"
+          onClick={requestSuggestions}
+        >
+          {suggestState === 'analyzing'
+            ? 'analyzing… (see jobs)'
+            : suggestState === 'ready'
+              ? `↻ re-suggest (${Math.round(sel.durationSec)}s windows)`
+              : '✨ suggest segments'}
+        </button>
+      </div>
+      <Timeline
+        key={source.id}
+        source={source}
+        sel={sel}
+        onChange={setSel}
+        suggestions={suggestions}
+        onPickSuggestion={pickSuggestion}
+      />
+      {suggestions.length > 0 && (
+        <div className="suggestion-chips">
+          {suggestions.map((s, i) => (
+            <button
+              key={i}
+              className="suggestion-chip"
+              style={{ borderColor: REASON_COLORS[s.reason] }}
+              title={`score ${(s.score * 100).toFixed(0)}% — click to select`}
+              onClick={() => pickSuggestion(s)}
+            >
+              <span className="dot" style={{ background: REASON_COLORS[s.reason] }} />
+              {REASON_LABELS[s.reason]} · {fmtTime(s.startSec)}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="clip-controls">
         <label>

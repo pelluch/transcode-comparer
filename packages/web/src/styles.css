@@ -157,6 +157,21 @@ input.num { width: 64px; }
 }
 .timeline-scale a { color: var(--accent); cursor: pointer; }
 
+.suggest-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.suggest-bar .hint { flex: 1; }
+.suggest-marker {
+  position: absolute; bottom: 0; height: 9px; z-index: 2;
+  border-radius: 2px 2px 0 0; opacity: 0.85; cursor: pointer;
+}
+.suggest-marker:hover { opacity: 1; height: 13px; }
+.suggestion-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.suggestion-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; padding: 3px 10px; border-radius: 12px;
+  background: var(--bg2); border: 1px solid var(--border);
+}
+.suggestion-chip .dot { width: 8px; height: 8px; border-radius: 50%; }
+
 .picker-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .badge.clickable { cursor: pointer; }
 .badge.clickable:hover { border-color: var(--accent); }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { SourceInfo } from '@tc/shared';
+import type { SourceInfo, SuggestedSegment } from '@tc/shared';
 import { dynThumbUrl } from '../api/client';
 import { fmtTime } from '../util/format';
 
@@ -8,10 +8,18 @@ export interface Sel {
   durationSec: number;
 }
 
+const MARKER_COLORS: Record<SuggestedSegment['reason'], string> = {
+  complexity: '#ff9f43',
+  motion: '#4da3ff',
+  dark: '#b07cf0',
+};
+
 interface Props {
   source: SourceInfo;
   sel: Sel;
   onChange: (sel: Sel) => void;
+  suggestions?: SuggestedSegment[];
+  onPickSuggestion?: (s: SuggestedSegment) => void;
 }
 
 const OVERVIEW_H = 84;
@@ -47,7 +55,7 @@ function useWidth(ref: React.RefObject<HTMLDivElement | null>): number {
  * sub-second precision. Drag on the detail strip marks the segment;
  * wheel zooms; dragging on the overview moves the zoom window.
  */
-export function Timeline({ source, sel, onChange }: Props) {
+export function Timeline({ source, sel, onChange, suggestions, onPickSuggestion }: Props) {
   const dur = source.durationSec;
   const [view, setView] = useState(() => {
     // start zoomed to a window around the default selection so the detail
@@ -289,6 +297,22 @@ export function Timeline({ source, sel, onChange }: Props) {
             style={{ left: winX0, width: winX1 - winX0 }}
           />
         )}
+        {(suggestions ?? []).map((s, i) => (
+          <div
+            key={i}
+            className="suggest-marker"
+            style={{
+              left: (s.startSec / dur) * ovW,
+              width: Math.max(4, (s.durationSec / dur) * ovW),
+              background: MARKER_COLORS[s.reason],
+            }}
+            title={`${s.reason} · ${fmtTime(s.startSec)} — click to select`}
+            onMouseDown={(e) => {
+              e.stopPropagation();
+              onPickSuggestion?.(s);
+            }}
+          />
+        ))}
         {hover?.strip === 'ov' && (
           <div className="hover-line" style={{ left: (hover.sec / dur) * ovW }}>
             <span className="hover-tip">{fmtTime(hover.sec)}</span>

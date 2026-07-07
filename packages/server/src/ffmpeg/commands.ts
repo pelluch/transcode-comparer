@@ -194,6 +194,29 @@ export function frameWindowArgs(s: FrameWindowSpec): string[] {
   ];
 }
 
+/** escape a path for use inside a lavfi filtergraph option value */
+export function escapeLavfiPath(p: string): string {
+  return p.replace(/\\/g, '\\\\').replace(/([':,;\[\]])/g, '\\$1');
+}
+
+/**
+ * ffprobe args streaming per-frame scene-change score and average luma as
+ * CSV on stdout (downscaled 4 fps decode). Frame tags are streamed rather
+ * than written via metadata=print files, which silently truncate on
+ * filtergraph reinit (format/SAR changes mid-stream).
+ */
+export function analyzeProbeArgs(srcPath: string): string[] {
+  const graph =
+    `movie=${escapeLavfiPath(srcPath)},fps=4,scale=384:-2,` +
+    'select=gte(scene\\,0),signalstats';
+  return [
+    '-v', 'error',
+    '-f', 'lavfi', '-i', graph,
+    '-show_entries', 'frame=pts_time:frame_tags=lavfi.scene_score,lavfi.signalstats.YAVG',
+    '-of', 'csv=p=0',
+  ];
+}
+
 export interface MetricsSpec {
   distortedPath: string;
   referencePath: string;

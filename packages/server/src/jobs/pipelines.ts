@@ -11,6 +11,7 @@ import {
 import { countFrames, probePixFmt } from '../ffmpeg/probe.js';
 import { assembleMetricsResult } from '../ffmpeg/metrics-parse.js';
 import { shellQuote } from '../ffmpeg/args.js';
+import { hasCurves, runAnalysis } from '../analysis/analyze.js';
 import { bus } from '../store/bus.js';
 import { buildLabel, resolveFfmpeg } from '../store/ffmpegs.js';
 import { getSource } from '../store/sources.js';
@@ -46,6 +47,20 @@ queue.on('job', (job: Job) => {
     bus.publish({ type: 'variant.update', sessionId: st.session.id, variant: v });
   }
 });
+
+export function startAnalyze(source: SourceInfo): void {
+  const active = queue.list().some(
+    (j) => j.kind === 'analyze' && j.sourceId === source.id &&
+      (j.status === 'queued' || j.status === 'running'),
+  );
+  if (active || hasCurves(source.id)) return;
+  queue.add({
+    kind: 'analyze',
+    class: 'light',
+    sourceId: source.id,
+    run: (ctx) => runAnalysis(source, ctx),
+  });
+}
 
 export function startSession(source: SourceInfo, segment: Segment): SessionState {
   const st = createSessionState(source, segment);

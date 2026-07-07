@@ -2,6 +2,9 @@ import fs from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import type { ColorInfo, CreateSourceRequest } from '@tc/shared';
 import { probeSource } from '../ffmpeg/probe.js';
+import { hasCurves, suggest } from '../analysis/analyze.js';
+import { startAnalyze } from '../jobs/pipelines.js';
+import { queue } from '../jobs/queue.js';
 import { dynamicThumb } from '../media/thumbnails.js';
 import { bus } from '../store/bus.js';
 import { findSourceByPath, getSource, putSource } from '../store/sources.js';
@@ -66,6 +69,31 @@ export async function sourcesRoutes(app: FastifyInstance) {
       };
       bus.publish({ type: 'source.update', source });
       return source;
+    },
+  );
+
+  /** start (or reuse) the interesting-segments analysis — user-triggered */
+  app.post<{ Params: { id: string } }>('/api/sources/:id/analyze', async (req, reply) => {
+    const source = getSource(req.params.id);
+    if (!source) return reply.code(404).send({ error: 'source not found' });
+    startAnalyze(source);
+    return { status: hasCurves(source.id) ? 'ready' : 'running' };
+  });
+
+  /** ranked segment suggestions for a given clip length */
+  app.get<{ Params: { id: string }; Querystring: { len?: string } }>(
+    '/api/sources/:id/suggestions',
+    async (req, reply) => {
+      const source = getSource(req.params.id);
+      if (!source) return reply.code(404).send({ error: 'source not found' });
+      const len = Math.max(1, Number(req.query.len) || 10);
+      const suggestions = suggest(source, len);
+      if (suggestions) return { status: 'ready', suggestions };
+      const running = queue.list().some(
+        (j) => j.kind === 'analyze' && j.sourceId === source.id &&
+          (j.status === 'queued' || j.status === 'running'),
+      );
+      return { status: running ? 'running' : 'none', suggestions: [] };
     },
   );
 

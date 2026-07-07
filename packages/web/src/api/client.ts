@@ -1,5 +1,6 @@
 import type {
-  ColorInfo, CreateVariantRequest, FfmpegBuild, FilesResponse, Preset, Session, SourceInfo, Variant,
+  ColorInfo, CreateVariantRequest, FfmpegBuild, FilesResponse, Preset, Session,
+  SourceInfo, SuggestionsResponse, Variant,
 } from '@tc/shared';
 
 async function j<T>(url: string, init?: RequestInit): Promise<T> {
@@ -47,6 +48,12 @@ export const api = {
 
   patchColor: (sourceId: string, color: Partial<ColorInfo>) =>
     j<SourceInfo>(`/api/sources/${sourceId}/color`, { method: 'PATCH', body: JSON.stringify(color) }),
+
+  analyze: (sourceId: string) =>
+    j<{ status: string }>(`/api/sources/${sourceId}/analyze`, { method: 'POST' }),
+
+  suggestions: (sourceId: string, lenSec: number) =>
+    j<SuggestionsResponse>(`/api/sources/${sourceId}/suggestions?len=${Math.round(lenSec)}`),
 
   listFfmpegs: () => j<FfmpegBuild[]>('/api/ffmpegs'),
 
