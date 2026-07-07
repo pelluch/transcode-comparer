@@ -1,0 +1,57 @@
+import type { Job, Session, SourceInfo, Variant } from './types.js';
+
+/** Server-side directory listing for the source picker */
+export interface FileEntry {
+  name: string;
+  path: string;
+  isDir: boolean;
+  sizeBytes: number | null;
+  isVideo: boolean;
+}
+
+export interface FilesResponse {
+  dir: string;
+  parent: string | null;
+  entries: FileEntry[];
+}
+
+export interface CreateSourceRequest {
+  path: string;
+}
+
+export interface CreateSessionRequest {
+  sourceId: string;
+  segment: {
+    startSec: number;
+    durationSec: number;
+    deinterlace: boolean;
+  };
+}
+
+export interface CreateVariantRequest {
+  label?: string;
+  params: {
+    encoder: string;
+    quality?: number;
+    preset?: string;
+    pixFmt?: string;
+    extraArgs: string;
+  };
+}
+
+export interface SavePresetRequest {
+  name: string;
+  params: CreateVariantRequest['params'];
+}
+
+/** Events streamed over the per-session SSE channel */
+export type SseEvent =
+  | { type: 'snapshot'; sessions: Session[]; sources: SourceInfo[]; jobs: Job[] }
+  | { type: 'job.update'; job: Job }
+  | { type: 'session.update'; session: Session }
+  | { type: 'variant.update'; sessionId: string; variant: Variant }
+  | { type: 'source.update'; source: SourceInfo };
+
+export interface ApiError {
+  error: string;
+}

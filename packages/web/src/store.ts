@@ -1,0 +1,102 @@
+import { create } from 'zustand';
+import type { Job, Preset, Session, SourceInfo, SseEvent } from '@tc/shared';
+
+export type View = 'pick' | 'clip' | 'compare';
+
+interface TCState {
+  source: SourceInfo | null;
+  session: Session | null;
+  jobs: Record<string, Job>;
+  presets: Preset[];
+  view: View;
+  /** true once the first SSE snapshot arrived — gates hash-route resolution */
+  hydrated: boolean;
+
+  /** playback position shared by players, charts, and the stepper */
+  frame: number;
+  playing: boolean;
+  /** bumped whenever something other than the player itself seeks */
+  seekNonce: number;
+
+  setSource: (s: SourceInfo | null) => void;
+  setSession: (s: Session | null) => void;
+  setView: (v: View) => void;
+  setPresets: (p: Preset[]) => void;
+  setPlaying: (p: boolean) => void;
+  /** from the player's own clock — no nonce bump */
+  reportFrame: (f: number) => void;
+  /** external seek (charts, stepper, slider) — players follow */
+  seek: (f: number) => void;
+  applyEvent: (evt: SseEvent) => void;
+}
+
+export const useStore = create<TCState>((set, get) => ({
+  source: null,
+  session: null,
+  jobs: {},
+  presets: [],
+  view: 'pick',
+  hydrated: false,
+  frame: 0,
+  playing: false,
+  seekNonce: 0,
+
+  setSource: (source) => set({ source }),
+  setSession: (session) => set({ session }),
+  // the hash is the single source of truth for navigation history;
+  // App's hashchange listener validates and applies it
+  setView: (view) => {
+    set({ view });
+    if (window.location.hash !== `#${view}`) window.location.hash = view;
+  },
+  setPresets: (presets) => set({ presets }),
+  setPlaying: (playing) => set({ playing }),
+  reportFrame: (frame) => set({ frame }),
+  seek: (f) =>
+    set((st) => {
+      const max = st.session ? st.session.frameCount - 1 : Infinity;
+      return { frame: Math.max(0, Math.min(max, Math.round(f))), seekNonce: st.seekNonce + 1 };
+    }),
+
+  applyEvent: (evt) => {
+    const st = get();
+    switch (evt.type) {
+      case 'snapshot': {
+        const jobs: Record<string, Job> = {};
+        for (const j of evt.jobs) jobs[j.id] = j;
+        set({ jobs, hydrated: true });
+        // page reload while a session is live: adopt the latest one
+        // (App's route resolution decides what view to show)
+        if (!st.session && evt.sessions.length > 0) {
+          const latest = [...evt.sessions].sort((a, b) => b.createdAt - a.createdAt)[0]!;
+          set({ session: latest, source: latest.source });
+        } else if (st.session && !evt.sessions.some((s) => s.id === st.session!.id)) {
+          // server restarted and lost our session
+          set({ session: null });
+        }
+        break;
+      }
+      case 'job.update':
+        set({ jobs: { ...st.jobs, [evt.job.id]: evt.job } });
+        break;
+      case 'session.update':
+        if (st.session?.id === evt.session.id) set({ session: evt.session });
+        break;
+      case 'variant.update':
+        if (st.session?.id === evt.sessionId) {
+          const variants = st.session.variants.map((v) =>
+            v.id === evt.variant.id ? evt.variant : v,
+          );
+          if (!variants.some((v) => v.id === evt.variant.id)) variants.push(evt.variant);
+          set({ session: { ...st.session, variants } });
+        }
+        break;
+      case 'source.update':
+        if (st.source?.id === evt.source.id) set({ source: { ...evt.source } });
+        if (st.session?.source.id === evt.source.id) {
+          set({ session: { ...st.session!, source: { ...evt.source } } });
+        }
+        break;
+    }
+  },
+}));

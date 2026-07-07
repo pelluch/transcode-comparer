@@ -1,0 +1,247 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import type { Job, Segment, SourceInfo, Variant, VariantParams } from '@tc/shared';
+import { getEncoder } from '@tc/shared';
+import { queue } from './queue.js';
+import { runFfmpeg } from './runner.js';
+import {
+  encodeArgs, metricsArgs, mezzanineArgs, proxyArgs,
+} from '../ffmpeg/commands.js';
+import { countFrames, probePixFmt } from '../ffmpeg/probe.js';
+import { assembleMetricsResult } from '../ffmpeg/metrics-parse.js';
+import { bus } from '../store/bus.js';
+import { getSource } from '../store/sources.js';
+import {
+  createSessionState, getSessionState, getVariant, metricsDir, mezzPath,
+  proxyPath, removeSessionState, variantPath, type SessionState,
+} from '../store/sessions.js';
+
+const DEFAULT_VMAF_MODEL = 'vmaf_v0.6.1';
+
+function is10bitPlus(pixFmt: string): boolean {
+  return /(10|12|14|16)(le|be)/.test(pixFmt);
+}
+
+// Mirror job status changes into session/variant objects and rebroadcast
+// as domain events so the UI state stays consistent from either stream.
+queue.on('job', (job: Job) => {
+  if (!job.sessionId) return;
+  const st = getSessionState(job.sessionId);
+  if (!st) return;
+  if (job.kind === 'mezzanine') {
+    st.session.mezzanine.status = job.status;
+    bus.publish({ type: 'session.update', session: st.session });
+  } else if (job.kind === 'source-proxy') {
+    st.session.sourceProxy = job.status;
+    bus.publish({ type: 'session.update', session: st.session });
+  } else if (job.variantId) {
+    const v = getVariant(st, job.variantId);
+    if (!v) return;
+    if (job.kind === 'encode') v.status.encode = job.status;
+    else if (job.kind === 'proxy') v.status.proxy = job.status;
+    else if (job.kind === 'metrics') v.status.metrics = job.status;
+    bus.publish({ type: 'variant.update', sessionId: st.session.id, variant: v });
+  }
+});
+
+export function startSession(source: SourceInfo, segment: Segment): SessionState {
+  const st = createSessionState(source, segment);
+  const totalFrames = st.session.frameCount;
+
+  const mezzJob = queue.add({
+    kind: 'mezzanine',
+    class: 'heavy',
+    sessionId: st.session.id,
+    run: async (ctx) => {
+      await runFfmpeg({
+        args: mezzanineArgs({
+          srcPath: source.path,
+          startSec: segment.startSec,
+          durationSec: segment.durationSec,
+          fpsRational: source.fpsRational,
+          deinterlace: segment.deinterlace,
+          color: source.color,
+          outPath: mezzPath(st),
+        }),
+        totalFrames,
+        onProgress: ctx.onProgress,
+        signal: ctx.signal,
+      });
+      st.session.mezzanine.sizeBytes = fs.statSync(mezzPath(st)).size;
+      st.session.mezzanine.frameCount = await countFrames(mezzPath(st));
+      st.session.frameCount = st.session.mezzanine.frameCount;
+      bus.publish({ type: 'session.update', session: st.session });
+    },
+  });
+  st.mezzJobId = mezzJob.id;
+
+  queue.add({
+    kind: 'source-proxy',
+    class: 'light',
+    sessionId: st.session.id,
+    dependsOn: [mezzJob.id],
+    run: async (ctx) => {
+      await runFfmpeg({
+        args: proxyArgs({
+          inPath: mezzPath(st),
+          color: source.color,
+          outPath: proxyPath(st, 'source'),
+        }),
+        totalFrames: st.session.frameCount,
+        onProgress: ctx.onProgress,
+        signal: ctx.signal,
+      });
+    },
+  });
+
+  return st;
+}
+
+export function addVariant(st: SessionState, label: string | undefined, params: VariantParams): Variant {
+  const enc = getEncoder(params.encoder); // validates encoder id
+  const id = crypto.randomUUID().slice(0, 8);
+  const autoLabel = [
+    enc.id === 'custom' ? 'custom' : enc.label,
+    params.quality !== undefined && enc.qualityArgs ? `${enc.qualityLabel} ${params.quality}` : null,
+    params.preset && enc.presetArgs ? params.preset : null,
+    params.pixFmt ?? null,
+  ].filter(Boolean).join(' · ');
+
+  const variant: Variant = {
+    id,
+    label: label?.trim() || autoLabel || `variant ${st.session.variants.length + 1}`,
+    params,
+    status: { encode: 'queued', proxy: 'queued', metrics: 'queued' },
+  };
+  st.session.variants.push(variant);
+  bus.publish({ type: 'session.update', session: st.session });
+
+  const sessionId = st.session.id;
+  const outPath = variantPath(st, id);
+
+  const encodeJob = queue.add({
+    kind: 'encode',
+    class: 'heavy',
+    sessionId,
+    variantId: id,
+    dependsOn: st.mezzJobId ? [st.mezzJobId] : [],
+    run: async (ctx) => {
+      const res = await runFfmpeg({
+        args: encodeArgs({
+          mezzPath: mezzPath(st),
+          params,
+          color: st.session.source.color,
+          outPath,
+        }),
+        totalFrames: st.session.frameCount,
+        onProgress: ctx.onProgress,
+        signal: ctx.signal,
+      });
+      variant.encodeWallSec = res.wallSec;
+      variant.fileSizeBytes = fs.statSync(outPath).size;
+      variant.bitrateKbps = Math.round(
+        (variant.fileSizeBytes * 8) / st.session.segment.durationSec / 1000,
+      );
+      variant.frameCount = await countFrames(outPath);
+      if (variant.frameCount !== st.session.frameCount) {
+        variant.degraded =
+          `frame count mismatch: variant has ${variant.frameCount}, ` +
+          `clip has ${st.session.frameCount} — charts may be misaligned`;
+      }
+      bus.publish({ type: 'variant.update', sessionId, variant });
+    },
+  });
+
+  queue.add({
+    kind: 'proxy',
+    class: 'light',
+    sessionId,
+    variantId: id,
+    dependsOn: [encodeJob.id],
+    run: async (ctx) => {
+      await runFfmpeg({
+        args: proxyArgs({
+          inPath: outPath,
+          color: st.session.source.color,
+          outPath: proxyPath(st, id),
+        }),
+        totalFrames: st.session.frameCount,
+        onProgress: ctx.onProgress,
+        signal: ctx.signal,
+      });
+    },
+  });
+
+  queue.add({
+    kind: 'metrics',
+    class: 'heavy',
+    sessionId,
+    variantId: id,
+    dependsOn: [encodeJob.id],
+    run: async (ctx) => {
+      // argv is built lazily: the variant's actual pix_fmt decides the
+      // working depth (upconvert the 8-bit side when comparing to 10-bit)
+      const variantPixFmt = await probePixFmt(outPath);
+      const use10 = is10bitPlus(variantPixFmt) || is10bitPlus(st.session.source.pixFmt);
+      const dir = metricsDir(st, id);
+      const logs = {
+        vmafLogPath: path.join(dir, 'vmaf.json'),
+        ssimLogPath: path.join(dir, 'ssim.log'),
+        psnrLogPath: path.join(dir, 'psnr.log'),
+        xpsnrLogPath: path.join(dir, 'xpsnr.log'),
+      };
+      const res = await runFfmpeg({
+        args: metricsArgs({
+          distortedPath: outPath,
+          referencePath: mezzPath(st),
+          metricPixFmt: use10 ? 'yuv420p10le' : 'yuv420p',
+          vmafModel: DEFAULT_VMAF_MODEL,
+          ...logs,
+        }),
+        totalFrames: st.session.frameCount,
+        onProgress: ctx.onProgress,
+        signal: ctx.signal,
+      });
+      const read = (p: string) => {
+        try { return fs.readFileSync(p, 'utf8'); } catch { return undefined; }
+      };
+      variant.metrics = assembleMetricsResult({
+        vmafJson: read(logs.vmafLogPath),
+        ssimLog: read(logs.ssimLogPath),
+        psnrLog: read(logs.psnrLogPath),
+        xpsnrLog: read(logs.xpsnrLogPath),
+        stderr: res.stderrTail.join('\n'),
+      });
+      bus.publish({ type: 'variant.update', sessionId, variant });
+    },
+  });
+
+  return variant;
+}
+
+export function deleteVariant(st: SessionState, variantId: string): boolean {
+  const idx = st.session.variants.findIndex((v) => v.id === variantId);
+  if (idx === -1) return false;
+  queue.cancelWhere((j) => j.sessionId === st.session.id && j.variantId === variantId);
+  st.session.variants.splice(idx, 1);
+  for (const p of [variantPath(st, variantId), proxyPath(st, variantId)]) {
+    fs.rmSync(p, { force: true });
+  }
+  fs.rmSync(path.join(st.dir, 'metrics', variantId), { recursive: true, force: true });
+  bus.publish({ type: 'session.update', session: st.session });
+  return true;
+}
+
+export function deleteSession(sessionId: string): void {
+  queue.cancelWhere((j) => j.sessionId === sessionId);
+  queue.prune((j) => j.sessionId === sessionId);
+  removeSessionState(sessionId);
+}
+
+/** re-fetch helper for routes */
+export function requireSource(id: string): SourceInfo {
+  const s = getSource(id);
+  if (!s) throw Object.assign(new Error('source not found'), { statusCode: 404 });
+  return s;
+}
