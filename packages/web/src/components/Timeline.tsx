@@ -121,11 +121,12 @@ export function Timeline({ source, sel, onChange }: Props) {
     const rect = ovRef.current!.getBoundingClientRect();
     const x = clientX - rect.left;
     const { x0, x1 } = ovWinRect();
-    // narrow window: grips overlap — the displayed rect splits into halves
-    if (x1 - x0 <= WIN_MIN_PX + 2) {
-      const mid = (x0 + x1) / 2;
-      if (x >= x0 - EDGE_PX && x <= x1 + EDGE_PX) return x < mid ? 'win-l' : 'win-r';
-      return 'outside';
+    // when the true window is narrower than the rendered minimum, 1px of
+    // mouse travel is many seconds — edge-resizing is meaningless (and reads
+    // as the box teleporting). The box only moves; width changes via wheel.
+    const trueW = (viewLen / dur) * ovW;
+    if (trueW < WIN_MIN_PX + 4) {
+      return x >= x0 - EDGE_PX && x <= x1 + EDGE_PX ? 'window' : 'outside';
     }
     if (Math.abs(x - x0) <= EDGE_PX) return 'win-l';
     if (Math.abs(x - x1) <= EDGE_PX) return 'win-r';
@@ -140,7 +141,9 @@ export function Timeline({ source, sel, onChange }: Props) {
     if (hit === 'win-l' || hit === 'win-r') {
       dragRef.current = { kind: hit };
     } else if (hit === 'window') {
-      dragRef.current = { kind: 'window', grabOffset: sec - view.start };
+      // cursor can sit outside the true (sub-pixel) window when grabbing the
+      // min-width rendered box — clamp so the window tracks the cursor sanely
+      dragRef.current = { kind: 'window', grabOffset: Math.max(0, Math.min(viewLen, sec - view.start)) };
     } else {
       dragRef.current = { kind: 'window', grabOffset: viewLen / 2 };
       setView(clampView(sec - viewLen / 2, sec + viewLen / 2));
@@ -279,7 +282,10 @@ export function Timeline({ source, sel, onChange }: Props) {
         <div className="shade" style={{ left: selOvX1, width: Math.max(0, ovW - selOvX1) }} />
         <div className="sel-rect" style={{ left: selOvX0, width: Math.max(2, selOvX1 - selOvX0) }} />
         {viewLen < dur - 0.01 && (
-          <div className="win-rect" style={{ left: winX0, width: winX1 - winX0 }} />
+          <div
+            className={`win-rect${(viewLen / dur) * ovW < WIN_MIN_PX + 4 ? ' narrow' : ''}`}
+            style={{ left: winX0, width: winX1 - winX0 }}
+          />
         )}
         {hover?.strip === 'ov' && (
           <div className="hover-line" style={{ left: (hover.sec / dur) * ovW }}>
@@ -316,7 +322,7 @@ export function Timeline({ source, sel, onChange }: Props) {
       <div className="timeline-scale">
         <span>{fmtTime(view.start)}</span>
         <span className="muted">
-          view {fmtTime(viewLen)} — scroll to zoom, drag box above to pan ·{' '}
+          view {fmtTime(viewLen)} — scroll either strip to zoom, drag the box above to pan ·{' '}
           <a onClick={zoomToSelection}>zoom to selection</a> ·{' '}
           <a onClick={() => setView({ start: 0, end: dur })}>whole file</a>
         </span>

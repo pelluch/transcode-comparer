@@ -135,6 +135,8 @@ input.num { width: 64px; }
 }
 .strip .win-rect::before { left: -3px; }
 .strip .win-rect::after { right: -3px; }
+/* move-only mode: hide the resize nubs so the box doesn't suggest resizing */
+.strip .win-rect.narrow::before, .strip .win-rect.narrow::after { display: none; }
 .strip .hover-line {
   position: absolute; top: 0; bottom: 0; width: 1px;
   background: rgba(255,255,255,0.8); pointer-events: none;
