@@ -19,6 +19,7 @@ export function FrameCharts() {
   const session = useStore((s) => s.session)!;
   const seek = useStore((s) => s.seek);
   const setPlaying = useStore((s) => s.setPlaying);
+  const setCompareTab = useStore((s) => s.setCompareTab);
   const frame = useStore((s) => s.frame);
 
   const [metric, setMetric] = useState<MetricKey>('vmaf');
@@ -143,8 +144,8 @@ export function FrameCharts() {
                   <button
                     key={f}
                     className="ghost tiny mono"
-                    title={`${metric} ${fmtMetric(v.metrics!.perFrame[metric]![f] ?? null)}`}
-                    onClick={() => { setPlaying(false); seek(f); }}
+                    title={`${metric} ${fmtMetric(v.metrics!.perFrame[metric]![f] ?? null)} — open in Inspect`}
+                    onClick={() => { setPlaying(false); seek(f); setCompareTab('inspect'); }}
                   >
                     f{f}
                   </button>

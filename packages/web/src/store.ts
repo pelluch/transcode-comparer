@@ -11,6 +11,8 @@ interface TCState {
   view: View;
   /** true once the first SSE snapshot arrived — gates hash-route resolution */
   hydrated: boolean;
+  /** active tab inside the compare view */
+  compareTab: 'play' | 'inspect' | 'metrics';
 
   /** playback position shared by players, charts, and the stepper */
   frame: number;
@@ -21,6 +23,7 @@ interface TCState {
   setSource: (s: SourceInfo | null) => void;
   setSession: (s: Session | null) => void;
   setView: (v: View) => void;
+  setCompareTab: (t: 'play' | 'inspect' | 'metrics') => void;
   setPresets: (p: Preset[]) => void;
   setPlaying: (p: boolean) => void;
   /** from the player's own clock — no nonce bump */
@@ -37,12 +40,14 @@ export const useStore = create<TCState>((set, get) => ({
   presets: [],
   view: 'pick',
   hydrated: false,
+  compareTab: 'play',
   frame: 0,
   playing: false,
   seekNonce: 0,
 
   setSource: (source) => set({ source }),
   setSession: (session) => set({ session }),
+  setCompareTab: (compareTab) => set({ compareTab }),
   // the hash is the single source of truth for navigation history;
   // App's hashchange listener validates and applies it
   setView: (view) => {

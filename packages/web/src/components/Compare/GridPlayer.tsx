@@ -165,31 +165,7 @@ export function GridPlayer() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, fps, frameCount, readyIds.join(',')]);
 
-  // keyboard shortcuts — only yield to real text entry; when focus sits on
-  // the seek slider or a button (as it does right after using them),
-  // preventDefault stops the native behavior and our handler wins
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement;
-      const tag = t.tagName;
-      const type = (t as HTMLInputElement).type;
-      const textEntry =
-        tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable ||
-        (tag === 'INPUT' && type !== 'range' && type !== 'checkbox' && type !== 'button');
-      if (textEntry) return;
-      if (e.code === 'Space') {
-        e.preventDefault();
-        setPlaying(!useStore.getState().playing);
-      } else if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') {
-        e.preventDefault();
-        setPlaying(false);
-        const d = (e.code === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 10 : 1);
-        seek(useStore.getState().frame + d);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [setPlaying, seek]);
+  // keyboard shortcuts live in CompareView (shared across tabs)
 
   const registerVideo = (id: string) => (el: HTMLVideoElement | null) => {
     if (el) videosRef.current.set(id, el);

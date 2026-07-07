@@ -52,6 +52,10 @@ export const api = {
 export const proxyUrl = (sessionId: string, streamId: string) =>
   `/media/sessions/${sessionId}/proxy/${streamId}.mp4`;
 
+/** ground-truth PNG of frame n decoded from the real encoded file */
+export const frameUrl = (sessionId: string, streamId: string, n: number) =>
+  `/api/sessions/${sessionId}/frames/${streamId}/${n}.png`;
+
 export const dynThumbUrl = (sourceId: string, t: number, precise: boolean) =>
   `/api/sources/${sourceId}/thumb?t=${t.toFixed(3)}${precise ? '&precise=1' : ''}`;
 

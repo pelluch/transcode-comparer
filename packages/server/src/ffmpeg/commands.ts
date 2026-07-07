@@ -154,6 +154,46 @@ export function singleThumbArgs(s: SingleThumbSpec, color: ColorInfo): string[] 
   ];
 }
 
+export interface FrameWindowSpec {
+  inPath: string;
+  /** first frame of the window (0-based) */
+  startFrame: number;
+  frameCount: number;
+  fps: number;
+  color: ColorInfo;
+  /** printf pattern, e.g. .../%06d.png */
+  outPattern: string;
+}
+
+/**
+ * Extract a window of frames as PNGs from the REAL encoded file — the
+ * ground truth the inspection view shows. Seek target sits half a frame
+ * before the window so container timestamp rounding (mkv stores ms) can't
+ * drop the first frame; output numbering starts at the window offset.
+ * HDR gets the same tone-map as proxies so all streams stay comparable.
+ */
+export function frameWindowArgs(s: FrameWindowSpec): string[] {
+  const t = Math.max(0, (s.startFrame - 0.5) / s.fps);
+  const hdr = config.caps.zscale && isHdrColor(s.color);
+  const convert = hdr
+    ? 'zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=limited,format=yuv420p,'
+    : '';
+  // after tone-mapping the frames are bt709/limited regardless of source tags
+  const range = hdr ? 'tv' : s.color.range;
+  const matrix = hdr ? 'bt709' : s.color.matrix;
+  return [
+    '-y', '-hide_banner',
+    '-ss', t.toFixed(6),
+    '-i', s.inPath,
+    '-map', '0:v:0', '-an',
+    '-frames:v', String(s.frameCount),
+    '-vf', `${convert}scale=in_range=${range}:in_color_matrix=${matrix}:flags=accurate_rnd+full_chroma_int,format=rgb24`,
+    '-start_number', String(s.startFrame),
+    '-f', 'image2',
+    s.outPattern,
+  ];
+}
+
 export interface MetricsSpec {
   distortedPath: string;
   referencePath: string;
