@@ -41,12 +41,13 @@ interface ProbeResult {
 const probeCache = new Map<string, ProbeResult>();
 
 export async function probeBinary(binPath: string): Promise<ProbeResult> {
+  // stat is only for cache-busting when the binary is replaced on disk;
+  // a bare command like "ffmpeg" resolves via PATH at spawn time and has
+  // nothing to stat — execution below decides whether it exists
   let mtime = 0;
   try {
     mtime = fs.statSync(binPath).mtimeMs;
-  } catch {
-    return { version: null, videoEncoders: [] };
-  }
+  } catch { /* PATH-resolved command or missing file */ }
   const key = `${binPath}:${mtime}`;
   const hit = probeCache.get(key);
   if (hit) return hit;
@@ -60,13 +61,15 @@ export async function probeBinary(binPath: string): Promise<ProbeResult> {
     const version = ver.stdout.split('\n')[0]?.trim() || null;
     const videoEncoders: string[] = [];
     for (const line of enc.stdout.split('\n')) {
-      // encoder lines look like ` V....D libx264   H.264 / ...`
-      const m = /^\s*(V\S*)\s+(\S+)\s/.exec(line);
+      // encoder lines look like ` V....D libx264   H.264 / ...`;
+      // the name pattern excludes the legend line ` V..... = Video`
+      const m = /^\s*(V\S*)\s+([A-Za-z0-9_.-]+)\s/.exec(line);
       if (m) videoEncoders.push(m[2]!);
     }
     result = { version, videoEncoders };
   } catch {
-    result = { version: null, videoEncoders: [] };
+    // don't cache failures — the binary may appear/get fixed later
+    return { version: null, videoEncoders: [] };
   }
   probeCache.set(key, result);
   return result;
