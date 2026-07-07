@@ -13,6 +13,8 @@ interface TCState {
   hydrated: boolean;
   /** active tab inside the compare view */
   compareTab: 'play' | 'inspect' | 'metrics';
+  /** variant id soloed in the inspect view (null = all variants) */
+  inspectSolo: string | null;
 
   /** playback position shared by players, charts, and the stepper */
   frame: number;
@@ -24,6 +26,7 @@ interface TCState {
   setSession: (s: Session | null) => void;
   setView: (v: View) => void;
   setCompareTab: (t: 'play' | 'inspect' | 'metrics') => void;
+  setInspectSolo: (id: string | null) => void;
   setPresets: (p: Preset[]) => void;
   setPlaying: (p: boolean) => void;
   /** from the player's own clock — no nonce bump */
@@ -41,6 +44,7 @@ export const useStore = create<TCState>((set, get) => ({
   view: 'pick',
   hydrated: false,
   compareTab: 'play',
+  inspectSolo: null,
   frame: 0,
   playing: false,
   seekNonce: 0,
@@ -48,6 +52,7 @@ export const useStore = create<TCState>((set, get) => ({
   setSource: (source) => set({ source }),
   setSession: (session) => set({ session }),
   setCompareTab: (compareTab) => set({ compareTab }),
+  setInspectSolo: (inspectSolo) => set({ inspectSolo }),
   // the hash is the single source of truth for navigation history;
   // App's hashchange listener validates and applies it
   setView: (view) => {

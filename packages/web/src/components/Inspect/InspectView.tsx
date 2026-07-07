@@ -195,6 +195,8 @@ export function InspectView() {
   const session = useStore((s) => s.session)!;
   const frame = useStore((s) => s.frame);
   const seek = useStore((s) => s.seek);
+  const solo = useStore((s) => s.inspectSolo);
+  const setSolo = useStore((s) => s.setInspectSolo);
 
   const [mode, setMode] = useState<Mode>('pixels');
   const [amp, setAmp] = useState(8);
@@ -203,40 +205,71 @@ export function InspectView() {
   const [loaded, setLoaded] = useState<Record<string, LoadedFrame>>({});
   const [diffs, setDiffs] = useState<Record<string, { canvas: HTMLCanvasElement; frame: number; amp: number }>>({});
 
+  const readyVariants = session.variants.filter((v) => v.status.encode === 'done');
+  const soloVariant = solo ? readyVariants.find((v) => v.id === solo) ?? null : null;
+  const shownVariants = soloVariant ? [soloVariant] : readyVariants;
+  // wipe reveals the source inside each variant tile — a separate source
+  // tile is redundant there; solo pixel/diff shows source + the one variant
   const streams = [
-    { id: 'source', label: 'Source (mezzanine)' },
-    ...session.variants
-      .filter((v) => v.status.encode === 'done')
-      .map((v) => ({ id: v.id, label: v.label })),
+    ...(mode === 'wipe' ? [] : [{ id: 'source', label: 'Source (mezzanine)' }]),
+    ...shownVariants.map((v) => ({ id: v.id, label: v.label })),
   ];
   const streamIds = streams.map((s) => s.id).join(',');
   const aspect = session.source.width / session.source.height;
 
-  // load current frame for every stream (keeping the previous image visible)
+  // grid geometry: pick the column count that maximizes tile size within
+  // the measured box, so tiles use vertical space instead of one long row
+  const gridWrapRef = useRef<HTMLDivElement>(null);
+  const [gridBox, setGridBox] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const el = gridWrapRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setGridBox({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el);
+    setGridBox({ w: el.clientWidth, h: el.clientHeight });
+    return () => ro.disconnect();
+  }, []);
+  const GAP = 8;
+  const n = Math.max(1, streams.length);
+  let cols = 1;
+  let tileW = 0;
+  for (let c = 1; c <= n; c++) {
+    const rows = Math.ceil(n / c);
+    const w = Math.min(
+      (gridBox.w - GAP * (c - 1)) / c,
+      ((gridBox.h - GAP * (rows - 1)) / rows) * aspect,
+    );
+    if (w > tileW) { tileW = w; cols = c; }
+  }
+  tileW = Math.max(120, Math.floor(tileW));
+
+  // load current frame for every stream (keeping the previous image visible);
+  // wipe needs the source image even without a source tile
+  const loadIds = mode === 'wipe' ? ['source', ...streams.map((s) => s.id)] : streams.map((s) => s.id);
   useEffect(() => {
     let alive = true;
-    for (const s of streams) {
-      loadImage(frameUrl(session.id, s.id, frame))
+    for (const id of loadIds) {
+      loadImage(frameUrl(session.id, id, frame))
         .then((img) => {
-          if (alive) setLoaded((prev) => ({ ...prev, [s.id]: { img, frame } }));
+          if (alive) setLoaded((prev) => ({ ...prev, [id]: { img, frame } }));
         })
         .catch(() => { /* encode may still be settling; tile shows decoding… */ });
     }
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [frame, streamIds, session.id]);
+  }, [frame, loadIds.join(','), session.id]);
 
   // once the current frame is fully in, prefetch neighbors so stepping is instant
-  const allCurrent = streams.every((s) => loaded[s.id]?.frame === frame);
+  const allCurrent = loadIds.every((id) => loaded[id]?.frame === frame);
   useEffect(() => {
     if (!allCurrent) return;
     for (const d of [1, -1, 2, 3, 4, 5]) {
       const f = frame + d;
       if (f < 0 || f >= session.frameCount) continue;
-      for (const s of streams) void loadImage(frameUrl(session.id, s.id, f)).catch(() => {});
+      for (const id of loadIds) void loadImage(frameUrl(session.id, id, f)).catch(() => {});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allCurrent, frame, streamIds, session.id]);
+  }, [allCurrent, frame, loadIds.join(','), session.id]);
 
   // compute heatmaps when in diff mode
   useEffect(() => {
@@ -272,6 +305,21 @@ export function InspectView() {
             </button>
           ))}
         </div>
+        {readyVariants.length > 1 && (
+          <div className="mode-group solo-group">
+            <button className={!solo ? 'tab active' : 'tab'} onClick={() => setSolo(null)}>all</button>
+            {readyVariants.map((v) => (
+              <button
+                key={v.id}
+                className={solo === v.id ? 'tab active' : 'tab'}
+                title={v.label}
+                onClick={() => setSolo(solo === v.id ? null : v.id)}
+              >
+                {v.label.length > 22 ? `${v.label.slice(0, 20)}…` : v.label}
+              </button>
+            ))}
+          </div>
+        )}
         {mode === 'diff' && (
           <label className="amp-control">
             amplify ×{amp}
@@ -295,7 +343,11 @@ export function InspectView() {
         <span className="timecode mono">{fmtTimecode(frame, session.fps)}</span>
       </div>
 
-      <div className="player-grid">
+      <div ref={gridWrapRef} className="inspect-grid-wrap">
+        <div
+          className="inspect-grid"
+          style={{ gridTemplateColumns: `repeat(${cols}, ${tileW}px)`, gap: GAP }}
+        >
         {streams.map((s) => (
           <InspectTile
             key={s.id}
@@ -317,6 +369,7 @@ export function InspectView() {
             onWipe={setWipe}
           />
         ))}
+        </div>
       </div>
       <p className="hint">
         Ground truth: frames are decoded from the actual encoded files (not playback proxies).

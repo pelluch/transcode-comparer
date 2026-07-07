@@ -265,6 +265,11 @@ input.num { width: 64px; }
 .u-legend { color: var(--muted) !important; font-size: 11.5px !important; }
 
 /* ---- inspect ---- */
+.compare-main { display: flex; flex-direction: column; }
+.inspect-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.inspect-grid-wrap { flex: 1; min-height: 0; overflow: hidden; }
+.inspect-grid { display: grid; justify-content: center; align-content: center; height: 100%; }
+.solo-group { border-left: 1px solid var(--border); padding-left: 8px; }
 .inspect-controls {
   display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap;
 }
