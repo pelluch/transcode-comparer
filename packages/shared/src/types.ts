@@ -97,6 +97,7 @@ export interface Job {
   kind: JobKind;
   class: 'heavy' | 'light';
   sessionId?: string;
+  segmentId?: string;
   sourceId?: string;
   variantId?: string;
   dependsOn: string[];
@@ -161,17 +162,28 @@ export interface MezzanineInfo {
   frameCount?: number;
 }
 
-export interface Session {
+/**
+ * One clip of the source. Each segment owns its own mezzanine and its own set
+ * of variant encodes/metrics, so variants can be compared across segments.
+ * A given variant shares the same `id` across every segment (same id = same
+ * column everywhere); each segment holds that variant's own results.
+ */
+export interface SegmentEntry {
   id: string;
-  source: SourceInfo;
   segment: Segment;
   fps: number;
   frameCount: number;
-  /** VMAF model used for every variant's metrics in this session */
-  vmafModel: VmafModel;
   mezzanine: MezzanineInfo;
   sourceProxy: JobStatus;
   variants: Variant[];
+}
+
+export interface Session {
+  id: string;
+  source: SourceInfo;
+  /** VMAF model used for every variant's metrics in this session */
+  vmafModel: VmafModel;
+  segments: SegmentEntry[];
   createdAt: number;
 }
 

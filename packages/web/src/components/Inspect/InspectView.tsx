@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { frameUrl } from '../../api/client';
-import { useStore } from '../../store';
+import { resolveSegment, useStore } from '../../store';
 import { fmtTimecode } from '../../util/format';
 import { displayAspect, useFittedGrid } from '../../util/grid';
 import { diffHeatmap } from './diffManager';
@@ -190,6 +190,8 @@ function InspectTile(p: TileProps) {
 
 export function InspectView() {
   const session = useStore((s) => s.session)!;
+  const activeSegmentId = useStore((s) => s.activeSegmentId);
+  const seg = resolveSegment(session, activeSegmentId)!;
   const frame = useStore((s) => s.frame);
   const seek = useStore((s) => s.seek);
   const solo = useStore((s) => s.inspectSolo);
@@ -202,7 +204,16 @@ export function InspectView() {
   const [loaded, setLoaded] = useState<Record<string, LoadedFrame>>({});
   const [diffs, setDiffs] = useState<Record<string, { canvas: HTMLCanvasElement; frame: number; amp: number }>>({});
 
-  const readyVariants = session.variants.filter((v) => v.status.encode === 'done');
+  // switching segments shows a different clip: drop the cached frames/heatmaps
+  // (keyed by stream id, which collides since variant ids are shared across
+  // segments) and reset the zoom/pan, which was framed for the old clip.
+  useEffect(() => {
+    setTransform(null);
+    setLoaded({});
+    setDiffs({});
+  }, [seg.id]);
+
+  const readyVariants = seg.variants.filter((v) => v.status.encode === 'done');
   const soloVariant = solo ? readyVariants.find((v) => v.id === solo) ?? null : null;
   const shownVariants = soloVariant ? [soloVariant] : readyVariants;
   // wipe reveals the source inside each variant tile — a separate source
@@ -221,7 +232,7 @@ export function InspectView() {
   useEffect(() => {
     let alive = true;
     for (const id of loadIds) {
-      loadImage(frameUrl(session.id, id, frame))
+      loadImage(frameUrl(session.id, seg.id, id, frame))
         .then((img) => {
           if (alive) setLoaded((prev) => ({ ...prev, [id]: { img, frame } }));
         })
@@ -229,7 +240,7 @@ export function InspectView() {
     }
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [frame, loadIds.join(','), session.id]);
+  }, [frame, loadIds.join(','), session.id, seg.id]);
 
   // once the current frame is fully in, prefetch neighbors so stepping is instant
   const allCurrent = loadIds.every((id) => loaded[id]?.frame === frame);
@@ -237,11 +248,11 @@ export function InspectView() {
     if (!allCurrent) return;
     for (const d of [1, -1, 2, 3, 4, 5]) {
       const f = frame + d;
-      if (f < 0 || f >= session.frameCount) continue;
-      for (const id of loadIds) void loadImage(frameUrl(session.id, id, f)).catch(() => {});
+      if (f < 0 || f >= seg.frameCount) continue;
+      for (const id of loadIds) void loadImage(frameUrl(session.id, seg.id, id, f)).catch(() => {});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allCurrent, frame, loadIds.join(','), session.id]);
+  }, [allCurrent, frame, loadIds.join(','), session.id, seg.id]);
 
   // compute heatmaps when in diff mode
   useEffect(() => {
@@ -255,7 +266,7 @@ export function InspectView() {
       if (!lf || lf.frame !== frame) continue;
       const existing = diffs[s.id];
       if (existing && existing.frame === frame && existing.amp === amp) continue;
-      diffHeatmap(`${session.id}:${s.id}:${frame}`, lf.img, src.img, amp)
+      diffHeatmap(`${session.id}:${seg.id}:${s.id}:${frame}`, lf.img, src.img, amp)
         .then((canvas) => {
           if (alive) setDiffs((prev) => ({ ...prev, [s.id]: { canvas, frame, amp } }));
         })
@@ -308,11 +319,11 @@ export function InspectView() {
           className="seek-bar"
           type="range"
           min={0}
-          max={Math.max(0, session.frameCount - 1)}
-          value={Math.min(frame, session.frameCount - 1)}
+          max={Math.max(0, seg.frameCount - 1)}
+          value={Math.min(frame, seg.frameCount - 1)}
           onChange={(e) => seek(Number(e.target.value))}
         />
-        <span className="timecode mono">{fmtTimecode(frame, session.fps)}</span>
+        <span className="timecode mono">{fmtTimecode(frame, seg.fps)}</span>
       </div>
 
       <div ref={gridWrapRef} className="inspect-grid-wrap">

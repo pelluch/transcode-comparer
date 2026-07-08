@@ -1,11 +1,22 @@
 import { create } from 'zustand';
-import type { Job, Preset, Session, SourceInfo, SseEvent } from '@tc/shared';
+import type { Job, Preset, SegmentEntry, Session, SourceInfo, SseEvent } from '@tc/shared';
 
 export type View = 'pick' | 'clip' | 'compare';
+
+/** resolve the active segment, falling back to the first one */
+export function resolveSegment(
+  session: Session | null,
+  activeSegmentId: string | null,
+): SegmentEntry | null {
+  if (!session || session.segments.length === 0) return null;
+  return session.segments.find((s) => s.id === activeSegmentId) ?? session.segments[0]!;
+}
 
 interface TCState {
   source: SourceInfo | null;
   session: Session | null;
+  /** which segment the compare view is showing (null = first) */
+  activeSegmentId: string | null;
   jobs: Record<string, Job>;
   presets: Preset[];
   view: View;
@@ -24,6 +35,7 @@ interface TCState {
 
   setSource: (s: SourceInfo | null) => void;
   setSession: (s: Session | null) => void;
+  setActiveSegment: (id: string) => void;
   setView: (v: View) => void;
   setCompareTab: (t: 'play' | 'inspect' | 'metrics') => void;
   setInspectSolo: (id: string | null) => void;
@@ -39,6 +51,7 @@ interface TCState {
 export const useStore = create<TCState>((set, get) => ({
   source: null,
   session: null,
+  activeSegmentId: null,
   jobs: {},
   presets: [],
   view: 'pick',
@@ -50,7 +63,9 @@ export const useStore = create<TCState>((set, get) => ({
   seekNonce: 0,
 
   setSource: (source) => set({ source }),
-  setSession: (session) => set({ session }),
+  setSession: (session) =>
+    set({ session, activeSegmentId: session?.segments[0]?.id ?? null }),
+  setActiveSegment: (activeSegmentId) => set({ activeSegmentId, frame: 0, seekNonce: get().seekNonce + 1 }),
   setCompareTab: (compareTab) => set({ compareTab }),
   setInspectSolo: (inspectSolo) => set({ inspectSolo }),
   // the hash is the single source of truth for navigation history;
@@ -64,7 +79,8 @@ export const useStore = create<TCState>((set, get) => ({
   reportFrame: (frame) => set({ frame }),
   seek: (f) =>
     set((st) => {
-      const max = st.session ? st.session.frameCount - 1 : Infinity;
+      const seg = resolveSegment(st.session, st.activeSegmentId);
+      const max = seg ? seg.frameCount - 1 : Infinity;
       return { frame: Math.max(0, Math.min(max, Math.round(f))), seekNonce: st.seekNonce + 1 };
     }),
 
@@ -79,10 +95,10 @@ export const useStore = create<TCState>((set, get) => ({
         // (App's route resolution decides what view to show)
         if (!st.session && evt.sessions.length > 0) {
           const latest = [...evt.sessions].sort((a, b) => b.createdAt - a.createdAt)[0]!;
-          set({ session: latest, source: latest.source });
+          set({ session: latest, source: latest.source, activeSegmentId: latest.segments[0]?.id ?? null });
         } else if (st.session && !evt.sessions.some((s) => s.id === st.session!.id)) {
           // server restarted and lost our session
-          set({ session: null });
+          set({ session: null, activeSegmentId: null });
         }
         break;
       }
@@ -90,15 +106,26 @@ export const useStore = create<TCState>((set, get) => ({
         set({ jobs: { ...st.jobs, [evt.job.id]: evt.job } });
         break;
       case 'session.update':
-        if (st.session?.id === evt.session.id) set({ session: evt.session });
+        if (st.session?.id === evt.session.id) {
+          // keep the active segment if it still exists, else fall back to first
+          const stillThere = evt.session.segments.some((s) => s.id === st.activeSegmentId);
+          set({
+            session: evt.session,
+            activeSegmentId: stillThere ? st.activeSegmentId : evt.session.segments[0]?.id ?? null,
+          });
+        }
         break;
       case 'variant.update':
         if (st.session?.id === evt.sessionId) {
-          const variants = st.session.variants.map((v) =>
-            v.id === evt.variant.id ? evt.variant : v,
-          );
-          if (!variants.some((v) => v.id === evt.variant.id)) variants.push(evt.variant);
-          set({ session: { ...st.session, variants } });
+          const segments = st.session.segments.map((seg) => {
+            if (seg.id !== evt.segmentId) return seg;
+            const variants = seg.variants.map((v) =>
+              v.id === evt.variant.id ? evt.variant : v,
+            );
+            if (!variants.some((v) => v.id === evt.variant.id)) variants.push(evt.variant);
+            return { ...seg, variants };
+          });
+          set({ session: { ...st.session, segments } });
         }
         break;
       case 'source.update':

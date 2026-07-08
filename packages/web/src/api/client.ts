@@ -3,6 +3,8 @@ import type {
   SourceInfo, SuggestionsResponse, Variant, VmafModel,
 } from '@tc/shared';
 
+type SegmentBody = { startSec: number; durationSec: number; deinterlace: boolean };
+
 async function j<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
@@ -28,13 +30,21 @@ export const api = {
 
   createSession: (
     sourceId: string,
-    segment: { startSec: number; durationSec: number; deinterlace: boolean },
+    segment: SegmentBody,
     vmafModel?: VmafModel,
   ) =>
     j<Session>('/api/sessions', { method: 'POST', body: JSON.stringify({ sourceId, segment, vmafModel }) }),
 
   deleteSession: (id: string) =>
     j<{ ok: true }>(`/api/sessions/${id}`, { method: 'DELETE' }),
+
+  addSegment: (sessionId: string, segment: SegmentBody) =>
+    j<Session>(`/api/sessions/${sessionId}/segments`, {
+      method: 'POST', body: JSON.stringify({ segment }),
+    }),
+
+  deleteSegment: (sessionId: string, segId: string) =>
+    j<{ ok: true }>(`/api/sessions/${sessionId}/segments/${segId}`, { method: 'DELETE' }),
 
   setVmafModel: (id: string, vmafModel: VmafModel) =>
     j<Session>(`/api/sessions/${id}/vmaf-model`, {
@@ -73,12 +83,12 @@ export const api = {
     j<{ ok: true }>(`/api/ffmpegs/${id}`, { method: 'DELETE' }),
 };
 
-export const proxyUrl = (sessionId: string, streamId: string) =>
-  `/media/sessions/${sessionId}/proxy/${streamId}.mp4`;
+export const proxyUrl = (sessionId: string, segId: string, streamId: string) =>
+  `/media/sessions/${sessionId}/seg/${segId}/proxy/${streamId}.mp4`;
 
 /** ground-truth PNG of frame n decoded from the real encoded file */
-export const frameUrl = (sessionId: string, streamId: string, n: number) =>
-  `/api/sessions/${sessionId}/frames/${streamId}/${n}.png`;
+export const frameUrl = (sessionId: string, segId: string, streamId: string, n: number) =>
+  `/api/sessions/${sessionId}/segments/${segId}/frames/${streamId}/${n}.png`;
 
 export const dynThumbUrl = (sourceId: string, t: number, precise: boolean) =>
   `/api/sources/${sourceId}/thumb?t=${t.toFixed(3)}${precise ? '&precise=1' : ''}`;

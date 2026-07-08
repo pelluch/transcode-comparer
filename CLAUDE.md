@@ -39,6 +39,16 @@ clips. See README.md for architecture; the original design doc lives at
   on original values at the pair's max bit depth.
 - Per-variant ffmpeg builds apply to the **encode step only**; decode,
   proxies, metrics, frames always use the system ffmpeg.
+- **A session owns many segments** (`Session.segments: SegmentEntry[]`),
+  each with its own mezzanine, `frameCount`/`fps`, and `variants[]`.
+  Variants are session-wide: a variant shares one `id` across every segment
+  (same column everywhere) and each segment holds that variant's own
+  results. Adding a variant fans out an encode onto every segment; adding a
+  segment fans every existing variant onto it (`addSegment`/`addVariant` in
+  `jobs/pipelines.ts`). All on-disk artifacts and `/media` + frame URLs are
+  namespaced per segment: `sessions/<id>/seg/<segId>/{mezz.mkv,variants,
+  proxy,metrics,frames}`; jobs carry `segmentId`. Frame index N still means
+  the same picture within a given segment.
 - Sessions/cache are ephemeral (swept on server boot); only presets and
   the ffmpeg-build registry persist (`~/.config/transcode-comparer/`).
 
@@ -62,8 +72,15 @@ clips. See README.md for architecture; the original design doc lives at
   auto-defaulted from source resolution (`defaultVmafModel`, UHD→4K). The
   registry lives in `packages/shared/src/metrics.ts`; the metrics job reads
   `st.session.vmafModel`. Fixed per session so all variants stay comparable.
+- ~~Multiple segments per session~~ **done** — switchable, non-destructive
+  multi-segment (see the invariant above). Compare view has a segment tab
+  bar (`CompareView.tsx`); switch with the chips or `1`–`9` / `[` `]`.
+  `ClipView` adds a segment to the current session (non-destructive) when
+  one exists for the source, and can bulk-add checked "✨ suggest segments"
+  (deduped against existing ranges).
 - M5 stretch: persistent decode worker for instant thumbnails, exportable
-  comparison report, WebCodecs/mosaic playback (only if rVFC sync ever
-  falls short), server-side full-depth heatmap.
+  comparison report (now per-segment + cross-segment aggregate), WebCodecs/
+  mosaic playback (only if rVFC sync ever falls short), server-side
+  full-depth heatmap, cross-segment metrics summary.
 - Pablo has unspecified "UI improvements for the future" — ask before
   assuming.

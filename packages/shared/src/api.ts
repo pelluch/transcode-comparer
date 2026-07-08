@@ -36,6 +36,14 @@ export interface CreateSessionRequest {
   vmafModel?: VmafModel;
 }
 
+export interface AddSegmentRequest {
+  segment: {
+    startSec: number;
+    durationSec: number;
+    deinterlace: boolean;
+  };
+}
+
 export interface CreateVariantRequest {
   label?: string;
   params: {
@@ -63,7 +71,7 @@ export type SseEvent =
   | { type: 'snapshot'; sessions: Session[]; sources: SourceInfo[]; jobs: Job[] }
   | { type: 'job.update'; job: Job }
   | { type: 'session.update'; session: Session }
-  | { type: 'variant.update'; sessionId: string; variant: Variant }
+  | { type: 'variant.update'; sessionId: string; segmentId: string; variant: Variant }
   | { type: 'source.update'; source: SourceInfo };
 
 export interface ApiError {

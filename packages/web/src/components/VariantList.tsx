@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { JobStatus, Variant } from '@tc/shared';
 import { api } from '../api/client';
-import { useStore } from '../store';
+import { resolveSegment, useStore } from '../store';
 import { fmtBytes, fmtMetric } from '../util/format';
 
 function chip(label: string, status: JobStatus) {
@@ -65,12 +65,14 @@ function VariantRow({ v }: { v: Variant }) {
 
 export function VariantList() {
   const session = useStore((s) => s.session)!;
-  if (session.variants.length === 0) {
+  const activeSegmentId = useStore((s) => s.activeSegmentId);
+  const seg = resolveSegment(session, activeSegmentId)!;
+  if (seg.variants.length === 0) {
     return <p className="muted">No variants yet — add one above.</p>;
   }
   return (
     <div className="variant-list">
-      {session.variants.map((v) => <VariantRow key={v.id} v={v} />)}
+      {seg.variants.map((v) => <VariantRow key={v.id} v={v} />)}
     </div>
   );
 }

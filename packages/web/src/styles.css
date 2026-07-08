@@ -164,13 +164,24 @@ input.num { width: 64px; }
   border-radius: 2px 2px 0 0; opacity: 0.85; cursor: pointer;
 }
 .suggest-marker:hover { opacity: 1; height: 13px; }
-.suggestion-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.suggestion-panel { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.suggestion-chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .suggestion-chip {
   display: inline-flex; align-items: center; gap: 6px;
-  font-size: 12px; padding: 3px 10px; border-radius: 12px;
+  font-size: 12px; padding: 3px 10px 3px 8px; border-radius: 12px;
   background: var(--bg2); border: 1px solid var(--border);
+  opacity: 0.55;
+}
+.suggestion-chip.picked { opacity: 1; }
+.suggestion-chip.dupe { opacity: 0.4; border-style: dashed; }
+.suggestion-chip input[type="checkbox"] { margin: 0; cursor: pointer; }
+.suggestion-chip-label {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: none; border: none; padding: 0; color: inherit;
+  font-size: 12px; cursor: pointer;
 }
 .suggestion-chip .dot { width: 8px; height: 8px; border-radius: 50%; }
+.suggestion-actions { display: flex; align-items: center; gap: 6px; }
 
 .picker-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .badge.clickable { cursor: pointer; }
@@ -200,6 +211,28 @@ input.num { width: 64px; }
 .main-tabs, .metric-tabs { display: flex; gap: 6px; margin-bottom: 10px; align-items: center; }
 .tab { border-radius: 6px 6px 0 0; border-bottom: none; }
 .tab.active { background: var(--bg3); border-color: var(--accent); color: var(--accent); }
+
+/* ---- segment switcher ---- */
+.segment-bar {
+  display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; align-items: center;
+}
+.segment-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: 6px; padding: 4px 10px; font-size: 13px; cursor: pointer;
+  user-select: none;
+}
+.segment-chip:hover { border-color: var(--accent); }
+.segment-chip.active { background: var(--bg3); border-color: var(--accent); color: var(--accent); }
+.segment-chip.active .muted { color: var(--accent); opacity: 0.8; }
+.segment-chip-label { white-space: nowrap; }
+.segment-chip-x {
+  border: none; background: transparent; color: var(--muted); cursor: pointer;
+  padding: 0 2px; font-size: 12px; line-height: 1;
+}
+.segment-chip-x:hover:not(:disabled) { color: var(--danger, #e5534b); }
+.segment-chip.add { border-style: dashed; color: var(--muted); }
+.segment-chip.add:hover { color: var(--accent); }
 
 /* ---- variant form ---- */
 .variant-form {

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { PooledMetric, VmafModel } from '@tc/shared';
 import { VMAF_MODELS } from '@tc/shared';
 import { api } from '../../api/client';
-import { useStore } from '../../store';
+import { resolveSegment, useStore } from '../../store';
 import { fmtBytes, fmtMetric } from '../../util/format';
 
 function cell(m: PooledMetric | undefined, digits = 2) {
@@ -17,8 +17,10 @@ function cell(m: PooledMetric | undefined, digits = 2) {
 
 export function SummaryTable() {
   const session = useStore((s) => s.session)!;
+  const activeSegmentId = useStore((s) => s.activeSegmentId);
   const [busy, setBusy] = useState(false);
-  const vs = session.variants;
+  const seg = resolveSegment(session, activeSegmentId)!;
+  const vs = seg.variants;
 
   const changeModel = async (model: VmafModel) => {
     if (model === session.vmafModel) return;
@@ -108,7 +110,7 @@ export function SummaryTable() {
                 )}
                 <td className="muted">
                   {v.encodeWallSec !== undefined
-                    ? `${v.encodeWallSec.toFixed(1)}s (${(session.frameCount / v.encodeWallSec).toFixed(0)} fps)`
+                    ? `${v.encodeWallSec.toFixed(1)}s (${(seg.frameCount / v.encodeWallSec).toFixed(0)} fps)`
                     : '—'}
                 </td>
               </tr>

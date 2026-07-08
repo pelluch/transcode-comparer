@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import uPlot from 'uplot';
-import { useStore } from '../../store';
+import { resolveSegment, useStore } from '../../store';
 import { fmtMetric } from '../../util/format';
 
 const METRICS = [
@@ -17,6 +17,7 @@ export const SERIES_COLORS = [
 
 export function FrameCharts() {
   const session = useStore((s) => s.session)!;
+  const activeSegmentId = useStore((s) => s.activeSegmentId);
   const seek = useStore((s) => s.seek);
   const setPlaying = useStore((s) => s.setPlaying);
   const setCompareTab = useStore((s) => s.setCompareTab);
@@ -29,13 +30,14 @@ export function FrameCharts() {
   const frameRef = useRef(frame);
   frameRef.current = frame;
 
-  const withMetrics = session.variants.filter((v) => v.metrics?.perFrame[metric]);
+  const seg = resolveSegment(session, activeSegmentId)!;
+  const withMetrics = seg.variants.filter((v) => v.metrics?.perFrame[metric]);
 
   useEffect(() => {
     const el = wrapRef.current;
     if (!el || withMetrics.length === 0) return;
 
-    const x = Array.from({ length: session.frameCount }, (_, i) => i);
+    const x = Array.from({ length: seg.frameCount }, (_, i) => i);
     const data: uPlot.AlignedData = [
       x,
       ...withMetrics.map((v) => {
@@ -107,7 +109,7 @@ export function FrameCharts() {
       plotRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [metric, session.frameCount, withMetrics.map((v) => `${v.id}:${v.metrics ? 1 : 0}`).join(',')]);
+  }, [metric, seg.id, seg.frameCount, withMetrics.map((v) => `${v.id}:${v.metrics ? 1 : 0}`).join(',')]);
 
   // move playhead without rebuilding the chart
   useEffect(() => {

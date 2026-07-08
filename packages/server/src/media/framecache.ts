@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../config.js';
 import { frameWindowArgs } from '../ffmpeg/commands.js';
-import { mezzPath, variantPath, type SessionState } from '../store/sessions.js';
+import { getSegment, mezzPath, segDir, variantPath, type SessionState } from '../store/sessions.js';
 
 const execFileP = promisify(execFile);
 
@@ -32,16 +32,16 @@ function release() {
   waiters.shift()?.();
 }
 
-function framesDir(st: SessionState, streamId: string): string {
-  return path.join(st.dir, 'frames', streamId);
+function framesDir(st: SessionState, segId: string, streamId: string): string {
+  return path.join(segDir(st, segId), 'frames', streamId);
 }
 
-export function framePath(st: SessionState, streamId: string, n: number): string {
-  return path.join(framesDir(st, streamId), `${String(n).padStart(6, '0')}.png`);
+export function framePath(st: SessionState, segId: string, streamId: string, n: number): string {
+  return path.join(framesDir(st, segId, streamId), `${String(n).padStart(6, '0')}.png`);
 }
 
-function inputFor(st: SessionState, streamId: string): string {
-  return streamId === 'source' ? mezzPath(st) : variantPath(st, streamId);
+function inputFor(st: SessionState, segId: string, streamId: string): string {
+  return streamId === 'source' ? mezzPath(st, segId) : variantPath(st, segId, streamId);
 }
 
 /**
@@ -49,26 +49,30 @@ function inputFor(st: SessionState, streamId: string): string {
  * aligned window on miss. Windows dedupe in-flight so a burst of
  * requests for neighboring frames costs one decode.
  */
-export async function getFrame(st: SessionState, streamId: string, n: number): Promise<string> {
-  const file = framePath(st, streamId, n);
+export async function getFrame(
+  st: SessionState, segId: string, streamId: string, n: number,
+): Promise<string> {
+  const seg = getSegment(st, segId);
+  if (!seg) throw new Error(`unknown segment ${segId}`);
+  const file = framePath(st, segId, streamId, n);
   if (fs.existsSync(file)) return file;
 
   const winStart = Math.floor(n / WINDOW) * WINDOW;
-  const key = `${st.session.id}:${streamId}:${winStart}`;
+  const key = `${st.session.id}:${segId}:${streamId}:${winStart}`;
   let p = inFlight.get(key);
   if (!p) {
     p = (async () => {
       await acquire();
       try {
         if (fs.existsSync(file)) return;
-        const dir = framesDir(st, streamId);
+        const dir = framesDir(st, segId, streamId);
         fs.mkdirSync(dir, { recursive: true });
-        const count = Math.min(WINDOW, st.session.frameCount - winStart);
+        const count = Math.min(WINDOW, seg.frameCount - winStart);
         await execFileP(config.ffmpeg, frameWindowArgs({
-          inPath: inputFor(st, streamId),
+          inPath: inputFor(st, segId, streamId),
           startFrame: winStart,
           frameCount: count,
-          fps: st.session.fps,
+          fps: seg.fps,
           color: st.session.source.color,
           outPattern: path.join(dir, '%06d.png'),
         }), { timeout: 120_000 });
@@ -87,31 +91,33 @@ export async function getFrame(st: SessionState, streamId: string, n: number): P
   return file;
 }
 
-/** oldest-first eviction over the session's whole frames dir */
+/** oldest-first eviction over all of the session's per-segment frame dirs */
 function evictIfNeeded(st: SessionState) {
-  const root = path.join(st.dir, 'frames');
   let entries: Array<{ file: string; size: number; mtime: number }> = [];
   let total = 0;
-  let streams: string[];
-  try {
-    streams = fs.readdirSync(root);
-  } catch {
-    return;
-  }
-  for (const stream of streams) {
-    const dir = path.join(root, stream);
-    let names: string[];
+  for (const seg of st.session.segments) {
+    const root = path.join(segDir(st, seg.id), 'frames');
+    let streams: string[];
     try {
-      names = fs.readdirSync(dir);
+      streams = fs.readdirSync(root);
     } catch {
       continue;
     }
-    for (const name of names) {
+    for (const stream of streams) {
+      const dir = path.join(root, stream);
+      let names: string[];
       try {
-        const stat = fs.statSync(path.join(dir, name));
-        entries.push({ file: path.join(dir, name), size: stat.size, mtime: stat.mtimeMs });
-        total += stat.size;
-      } catch { /* raced with another eviction */ }
+        names = fs.readdirSync(dir);
+      } catch {
+        continue;
+      }
+      for (const name of names) {
+        try {
+          const stat = fs.statSync(path.join(dir, name));
+          entries.push({ file: path.join(dir, name), size: stat.size, mtime: stat.mtimeMs });
+          total += stat.size;
+        } catch { /* raced with another eviction */ }
+      }
     }
   }
   if (total <= BUDGET_BYTES) return;

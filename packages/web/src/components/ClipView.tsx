@@ -80,6 +80,7 @@ export function ClipView() {
   const source = useStore((s) => s.source)!;
   const session = useStore((s) => s.session);
   const setSession = useStore((s) => s.setSession);
+  const setActiveSegment = useStore((s) => s.setActiveSegment);
   const setView = useStore((s) => s.setView);
 
   const [sel, setSel] = useState<Sel>({
@@ -107,6 +108,8 @@ export function ClipView() {
   // assisted segment suggestions — user-triggered, analysis cached per source
   const [suggestions, setSuggestions] = useState<SuggestedSegment[]>([]);
   const [suggestState, setSuggestState] = useState<'idle' | 'analyzing' | 'ready'>('idle');
+  // which suggestions are checked for bulk-add (by index); default all
+  const [picked, setPicked] = useState<Set<number>>(new Set());
   const jobs = useStore((s) => s.jobs);
   const analyzeJob = Object.values(jobs).find(
     (j) => j.kind === 'analyze' && j.sourceId === source.id,
@@ -117,10 +120,18 @@ export function ClipView() {
       const res = await api.suggestions(source.id, sel.durationSec);
       if (res.status === 'ready') {
         setSuggestions(res.suggestions);
+        setPicked(new Set(res.suggestions.map((_, i) => i)));
         setSuggestState('ready');
       }
     } catch { /* ignore */ }
   };
+
+  const togglePicked = (i: number) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(i)) next.delete(i); else next.add(i);
+      return next;
+    });
 
   const requestSuggestions = async () => {
     setError(null);
@@ -157,13 +168,65 @@ export function ClipView() {
   );
 
 
+  // adding a segment to an existing session for THIS source is non-destructive;
+  // otherwise (fresh source, or no session) start a new session
+  const addToSession = session && session.source.id === source.id ? session : null;
+
+  // a suggestion whose range already exists as a segment — skip it on bulk-add
+  const alreadyAdded = (s: SuggestedSegment) =>
+    !!addToSession?.segments.some(
+      (seg) => Math.abs(seg.segment.startSec - s.startSec) < 0.05 &&
+        Math.abs(seg.segment.durationSec - s.durationSec) < 0.05,
+    );
+
+  // suggestions checked for bulk-add, excluding ones already present as segments
+  const pickCount = suggestions.filter((s, i) => picked.has(i) && !alreadyAdded(s)).length;
+
   const create = async () => {
     setBusy(true);
     setError(null);
     try {
-      const newSession = await api.createSession(source.id, { ...sel, deinterlace }, vmafModel);
-      if (session) api.deleteSession(session.id).catch(() => {});
-      setSession(newSession);
+      if (addToSession) {
+        const updated = await api.addSegment(addToSession.id, { ...sel, deinterlace });
+        setSession(updated);
+        setActiveSegment(updated.segments[updated.segments.length - 1]!.id);
+      } else {
+        const newSession = await api.createSession(source.id, { ...sel, deinterlace }, vmafModel);
+        setSession(newSession);
+      }
+      setView('compare');
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // add every checked suggestion as its own segment in one go; when there is
+  // no session yet the first checked one seeds a new session
+  const addSelected = async () => {
+    const chosen = suggestions.filter((s, i) => picked.has(i) && !alreadyAdded(s));
+    if (chosen.length === 0) return;
+    setBusy(true);
+    setError(null);
+    try {
+      let sess = addToSession;
+      let start = 0;
+      if (!sess) {
+        sess = await api.createSession(
+          source.id,
+          { startSec: chosen[0]!.startSec, durationSec: chosen[0]!.durationSec, deinterlace },
+          vmafModel,
+        );
+        start = 1;
+      }
+      for (let i = start; i < chosen.length; i++) {
+        sess = await api.addSegment(sess.id, {
+          startSec: chosen[i]!.startSec, durationSec: chosen[i]!.durationSec, deinterlace,
+        });
+      }
+      setSession(sess);
+      setActiveSegment(sess.segments[0]!.id);
       setView('compare');
     } catch (e: any) {
       setError(e.message);
@@ -229,19 +292,51 @@ export function ClipView() {
         focusRequest={focusRequest}
       />
       {suggestions.length > 0 && (
-        <div className="suggestion-chips">
-          {suggestions.map((s, i) => (
+        <div className="suggestion-panel">
+          <div className="suggestion-chips">
+            {suggestions.map((s, i) => {
+              const dupe = alreadyAdded(s);
+              const on = picked.has(i) && !dupe;
+              return (
+                <div
+                  key={i}
+                  className={dupe ? 'suggestion-chip dupe' : on ? 'suggestion-chip picked' : 'suggestion-chip'}
+                  style={{ borderColor: REASON_COLORS[s.reason] }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    disabled={dupe}
+                    onChange={() => togglePicked(i)}
+                    title={dupe ? 'already added as a segment' : 'include this segment when adding selected'}
+                  />
+                  <button
+                    className="suggestion-chip-label"
+                    title={`score ${(s.score * 100).toFixed(0)}% — click to preview on the timeline`}
+                    onClick={() => pickSuggestion(s)}
+                  >
+                    <span className="dot" style={{ background: REASON_COLORS[s.reason] }} />
+                    {REASON_LABELS[s.reason]} · {fmtTime(s.startSec)}
+                    {dupe && <span className="muted"> · added</span>}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+          <div className="suggestion-actions">
             <button
-              key={i}
-              className="suggestion-chip"
-              style={{ borderColor: REASON_COLORS[s.reason] }}
-              title={`score ${(s.score * 100).toFixed(0)}% — click to select`}
-              onClick={() => pickSuggestion(s)}
+              className="ghost tiny"
+              onClick={() => setPicked(new Set(suggestions.map((_, i) => i).filter((i) => !alreadyAdded(suggestions[i]!))))}
             >
-              <span className="dot" style={{ background: REASON_COLORS[s.reason] }} />
-              {REASON_LABELS[s.reason]} · {fmtTime(s.startSec)}
+              all
             </button>
-          ))}
+            <button className="ghost tiny" onClick={() => setPicked(new Set())}>none</button>
+            <button className="primary" disabled={busy || pickCount === 0} onClick={addSelected}>
+              {busy
+                ? 'adding…'
+                : `${addToSession ? 'Add' : 'Start with'} ${pickCount} segment${pickCount === 1 ? '' : 's'}`}
+            </button>
+          </div>
         </div>
       )}
 
@@ -288,14 +383,16 @@ export function ClipView() {
             deinterlace (bwdif)
           </label>
         )}
-        <label title="VMAF is trained per viewing setup; pick the model matching how this content is watched. Applies to every variant in the comparison.">
-          VMAF model
-          <select value={vmafModel} onChange={(e) => setVmafModel(e.target.value as VmafModel)}>
-            {VMAF_MODELS.map((m) => (
-              <option key={m.id} value={m.id} title={m.hint}>{m.label}</option>
-            ))}
-          </select>
-        </label>
+        {!addToSession && (
+          <label title="VMAF is trained per viewing setup; pick the model matching how this content is watched. Applies to every variant in the comparison.">
+            VMAF model
+            <select value={vmafModel} onChange={(e) => setVmafModel(e.target.value as VmafModel)}>
+              {VMAF_MODELS.map((m) => (
+                <option key={m.id} value={m.id} title={m.hint}>{m.label}</option>
+              ))}
+            </select>
+          </label>
+        )}
         <span className="mono sel-times">
           {fmtTime(sel.startSec)} → {fmtTime(sel.startSec + sel.durationSec)}
         </span>
@@ -314,7 +411,9 @@ export function ClipView() {
       {error && <div className="error-box">{error}</div>}
 
       <button className="primary big" disabled={busy} onClick={create}>
-        {busy ? 'creating…' : 'Extract clip & start comparing'}
+        {addToSession
+          ? (busy ? 'adding…' : `Add segment (encodes all ${session!.segments[0]?.variants.length ?? 0} variants)`)
+          : (busy ? 'creating…' : 'Extract clip & start comparing')}
       </button>
     </div>
   );

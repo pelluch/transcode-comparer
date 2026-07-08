@@ -1,10 +1,12 @@
 # transcode-comparer
 
-Local web tool for finding optimal ffmpeg encoding parameters. Pick a short
-clip from a source video, encode it with N different parameter sets, and
-compare the results against the source — visually (synced playback) and
-objectively (VMAF / SSIM / PSNR / XPSNR with per-frame charts) — without ever
-transcoding a whole file.
+Local web tool for finding optimal ffmpeg encoding parameters. Pick one or
+more short clips from a source video, encode them with N different parameter
+sets, and compare the results against the source — visually (synced playback)
+and objectively (VMAF / SSIM / PSNR / XPSNR with per-frame charts) — without
+ever transcoding a whole file. Test several segments at once (a dark scene, a
+high-motion cut, a flat gradient) and flip between them without re-configuring
+your variants.
 
 ## Requirements
 
@@ -33,11 +35,15 @@ To restart just the backend: `Ctrl-C` the `npm run dev` and rerun it, or
    drag to select). Thumbnails are extracted on demand and cached; at deep
    zoom (< 5 s grid) they are decoded frame-exact. An optional
    **"suggest segments"** analysis ranks hard-to-encode windows (high
-   bitrate / motion & cuts / dark scenes) as clickable markers.
-2. **Mezzanine** — the selected segment is extracted once to lossless FFV1
+   bitrate / motion & cuts / dark scenes) as clickable markers — check the
+   ones you want and add them all as segments in one step.
+2. **Mezzanine** — each selected segment is extracted once to lossless FFV1
    (bit depth preserved, CFR forced, rotation baked, colorimetry tagged).
    Every downstream artifact derives from it, so frame N means the same
-   picture everywhere.
+   picture everywhere within that segment. A session can hold many segments;
+   the compare view switches between them (segment chips, or `1`–`9` / `[` `]`)
+   and each keeps its own mezzanine, encodes, and metrics. Variants are
+   session-wide, so adding one encodes it on every segment.
 3. **Variants** — each parameter set is encoded from the mezzanine (structured
    knobs per encoder + free-text extra args, tokenized — never shell-quoted).
    Each variant can use a different **ffmpeg build** for its encode step

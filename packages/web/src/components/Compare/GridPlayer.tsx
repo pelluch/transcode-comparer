@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { proxyUrl } from '../../api/client';
-import { useStore } from '../../store';
+import { resolveSegment, useStore } from '../../store';
 import { fmtTimecode } from '../../util/format';
 import { displayAspect, useFittedGrid } from '../../util/grid';
 
@@ -20,6 +20,7 @@ interface Stream {
  */
 export function GridPlayer() {
   const session = useStore((s) => s.session)!;
+  const activeSegmentId = useStore((s) => s.activeSegmentId);
   const playing = useStore((s) => s.playing);
   const setPlaying = useStore((s) => s.setPlaying);
   const frame = useStore((s) => s.frame);
@@ -27,16 +28,17 @@ export function GridPlayer() {
   const reportFrame = useStore((s) => s.reportFrame);
   const seek = useStore((s) => s.seek);
 
-  const fps = session.fps;
-  const frameCount = session.frameCount;
+  const seg = resolveSegment(session, activeSegmentId)!;
+  const fps = seg.fps;
+  const frameCount = seg.frameCount;
   const videosRef = useRef(new Map<string, HTMLVideoElement>());
   const rafRef = useRef(0);
   /** frame most recently *presented* by the master (rVFC) — what the user actually sees */
   const presentedRef = useRef<number | null>(null);
 
   const streams: Stream[] = [
-    { id: 'source', label: 'Source (clip)', ready: session.sourceProxy === 'done' },
-    ...session.variants.map((v) => ({
+    { id: 'source', label: 'Source (clip)', ready: seg.sourceProxy === 'done' },
+    ...seg.variants.map((v) => ({
       id: v.id,
       label: v.label,
       ready: v.status.proxy === 'done',
@@ -227,7 +229,7 @@ export function GridPlayer() {
               {s.ready ? (
                 <video
                   ref={registerVideo(s.id)}
-                  src={proxyUrl(session.id, s.id)}
+                  src={proxyUrl(session.id, seg.id, s.id)}
                   muted
                   playsInline
                   preload="auto"

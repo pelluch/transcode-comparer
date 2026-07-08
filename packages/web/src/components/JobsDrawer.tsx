@@ -15,8 +15,16 @@ const KIND_LABEL: Record<Job['kind'], string> = {
 function JobRow({ job }: { job: Job }) {
   const session = useStore((s) => s.session);
   const [showTail, setShowTail] = useState(false);
-  const variant = session?.variants.find((v) => v.id === job.variantId);
-  const name = `${KIND_LABEL[job.kind]}${variant ? ` · ${variant.label}` : ''}`;
+  // variants share the same id (and label) across segments, so the first match wins
+  const variant = session?.segments
+    .flatMap((s) => s.variants)
+    .find((v) => v.id === job.variantId);
+  // disambiguate the segment when there is more than one
+  const segIdx = job.segmentId && session && session.segments.length > 1
+    ? session.segments.findIndex((s) => s.id === job.segmentId)
+    : -1;
+  const segTag = segIdx >= 0 ? ` · seg ${segIdx + 1}` : '';
+  const name = `${KIND_LABEL[job.kind]}${variant ? ` · ${variant.label}` : ''}${segTag}`;
   const p = job.progress;
   const pct = p && p.totalFrames > 0 ? Math.min(100, (p.frame / p.totalFrames) * 100) : null;
 

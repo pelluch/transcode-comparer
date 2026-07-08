@@ -13,6 +13,7 @@ export interface JobSpec {
   kind: JobKind;
   class: 'heavy' | 'light';
   sessionId?: string;
+  segmentId?: string;
   sourceId?: string;
   variantId?: string;
   dependsOn?: string[];
@@ -41,6 +42,7 @@ export class JobQueue extends EventEmitter {
       kind: spec.kind,
       class: spec.class,
       sessionId: spec.sessionId,
+      segmentId: spec.segmentId,
       sourceId: spec.sourceId,
       variantId: spec.variantId,
       dependsOn: spec.dependsOn ?? [],
