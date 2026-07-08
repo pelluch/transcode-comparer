@@ -66,6 +66,11 @@ export interface SavePresetRequest {
   params: CreateVariantRequest['params'];
 }
 
+/** Encoder ids the user has hidden from the Add-variant picker */
+export interface EncoderPrefs {
+  disabled: string[];
+}
+
 /** Events streamed over the per-session SSE channel */
 export type SseEvent =
   | { type: 'snapshot'; sessions: Session[]; sources: SourceInfo[]; jobs: Job[] }

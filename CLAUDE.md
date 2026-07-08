@@ -49,8 +49,11 @@ clips. See README.md for architecture; the original design doc lives at
   namespaced per segment: `sessions/<id>/seg/<segId>/{mezz.mkv,variants,
   proxy,metrics,frames}`; jobs carry `segmentId`. Frame index N still means
   the same picture within a given segment.
-- Sessions/cache are ephemeral (swept on server boot); only presets and
-  the ffmpeg-build registry persist (`~/.config/transcode-comparer/`).
+- Sessions/cache are ephemeral (swept on server boot); only presets, the
+  ffmpeg-build registry, and encoder-picker prefs persist
+  (`~/.config/transcode-comparer/`: `presets.json`, `ffmpegs.json`,
+  `encoder-prefs.json` — the last holds `{ disabled: string[] }`, the
+  encoder ids hidden from the Add-variant picker).
 
 ## Known pitfalls (learned the hard way)
 

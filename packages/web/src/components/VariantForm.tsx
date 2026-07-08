@@ -8,6 +8,9 @@ export function VariantForm() {
   const session = useStore((s) => s.session)!;
   const presets = useStore((s) => s.presets);
   const setPresets = useStore((s) => s.setPresets);
+  const disabledEncoders = useStore((s) => s.disabledEncoders);
+  const setDisabledEncoders = useStore((s) => s.setDisabledEncoders);
+  const [manageEncoders, setManageEncoders] = useState(false);
 
   const [builds, setBuilds] = useState<FfmpegBuild[]>([]);
   const [ffmpegId, setFfmpegId] = useState('default');
@@ -41,7 +44,28 @@ export function VariantForm() {
   useEffect(() => {
     api.listPresets().then(setPresets).catch(() => {});
     api.listFfmpegs().then(setBuilds).catch(() => {});
-  }, [setPresets]);
+    api.getEncoderPrefs().then((p) => setDisabledEncoders(p.disabled)).catch(() => {});
+  }, [setPresets, setDisabledEncoders]);
+
+  // keep the selected encoder in the list even when hidden, so the <select>
+  // never shows a value that isn't among its options
+  const visibleEncoders = ENCODERS.filter(
+    (e) => !disabledEncoders.includes(e.id) || e.id === encoder,
+  );
+
+  const toggleEncoder = (id: string) => {
+    const next = disabledEncoders.includes(id)
+      ? disabledEncoders.filter((x) => x !== id)
+      : [...disabledEncoders, id];
+    setDisabledEncoders(next);
+    api.setEncoderPrefs(next).then((p) => setDisabledEncoders(p.disabled)).catch(() => {});
+    // if we just hid the encoder currently selected in the form, move the
+    // selection to the first still-visible one
+    if (id === encoder && next.includes(id)) {
+      const firstVisible = ENCODERS.find((e) => !next.includes(e.id));
+      if (firstVisible) pickEncoder(firstVisible.id);
+    }
+  };
 
   const selectedBuild = builds.find((b) => b.id === ffmpegId);
   const buildLacksEncoder =
@@ -200,12 +224,36 @@ export function VariantForm() {
       </div>
 
       <div className="form-row">
-        <label>encoder</label>
+        <label>
+          encoder
+          <button
+            className="link tiny"
+            title="Show or hide encoders in this list"
+            onClick={() => setManageEncoders((v) => !v)}
+          >
+            {manageEncoders ? 'done' : 'manage…'}
+          </button>
+        </label>
         <select value={encoder} onChange={(e) => pickEncoder(e.target.value)}>
-          {ENCODERS.map((e) => (
+          {visibleEncoders.map((e) => (
             <option key={e.id} value={e.id}>{e.label}</option>
           ))}
         </select>
+        {manageEncoders && (
+          <div className="encoder-manage">
+            {ENCODERS.map((e) => (
+              <label key={e.id} className="check-row">
+                <input
+                  type="checkbox"
+                  checked={!disabledEncoders.includes(e.id)}
+                  onChange={() => toggleEncoder(e.id)}
+                />
+                {e.label}
+              </label>
+            ))}
+            <span className="sub">Unchecked encoders are hidden from the list above.</span>
+          </div>
+        )}
         {buildLacksEncoder && (
           <div className="warn-box tiny">
             "{selectedBuild!.label}" has no {enc.codecArg} encoder — the encode will fail.

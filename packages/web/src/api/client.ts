@@ -1,5 +1,5 @@
 import type {
-  ColorInfo, CreateVariantRequest, FfmpegBuild, FilesResponse, Preset, Session,
+  ColorInfo, CreateVariantRequest, EncoderPrefs, FfmpegBuild, FilesResponse, Preset, Session,
   SourceInfo, SuggestionsResponse, Variant, VmafModel,
 } from '@tc/shared';
 
@@ -81,6 +81,11 @@ export const api = {
 
   deleteFfmpeg: (id: string) =>
     j<{ ok: true }>(`/api/ffmpegs/${id}`, { method: 'DELETE' }),
+
+  getEncoderPrefs: () => j<EncoderPrefs>('/api/encoder-prefs'),
+
+  setEncoderPrefs: (disabled: string[]) =>
+    j<EncoderPrefs>('/api/encoder-prefs', { method: 'PUT', body: JSON.stringify({ disabled }) }),
 };
 
 export const proxyUrl = (sessionId: string, segId: string, streamId: string) =>

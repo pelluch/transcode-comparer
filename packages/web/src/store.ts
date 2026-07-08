@@ -19,6 +19,8 @@ interface TCState {
   activeSegmentId: string | null;
   jobs: Record<string, Job>;
   presets: Preset[];
+  /** encoder ids the user has hidden from the Add-variant picker */
+  disabledEncoders: string[];
   view: View;
   /** true once the first SSE snapshot arrived — gates hash-route resolution */
   hydrated: boolean;
@@ -40,6 +42,7 @@ interface TCState {
   setCompareTab: (t: 'play' | 'inspect' | 'metrics') => void;
   setInspectSolo: (id: string | null) => void;
   setPresets: (p: Preset[]) => void;
+  setDisabledEncoders: (ids: string[]) => void;
   setPlaying: (p: boolean) => void;
   /** from the player's own clock — no nonce bump */
   reportFrame: (f: number) => void;
@@ -54,6 +57,7 @@ export const useStore = create<TCState>((set, get) => ({
   activeSegmentId: null,
   jobs: {},
   presets: [],
+  disabledEncoders: [],
   view: 'pick',
   hydrated: false,
   compareTab: 'play',
@@ -75,6 +79,7 @@ export const useStore = create<TCState>((set, get) => ({
     if (window.location.hash !== `#${view}`) window.location.hash = view;
   },
   setPresets: (presets) => set({ presets }),
+  setDisabledEncoders: (disabledEncoders) => set({ disabledEncoders }),
   setPlaying: (playing) => set({ playing }),
   reportFrame: (frame) => set({ frame }),
   seek: (f) =>
